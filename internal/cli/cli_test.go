@@ -122,6 +122,17 @@ func TestCompareExitCodes(t *testing.T) {
 	if code, _, stderr := execute(t, "compare", "base.json", "other.json"); code != runner.ExitUsage || !strings.Contains(stderr, "unsupported report schema") {
 		t.Errorf("another schema: exit %d\n%s", code, stderr)
 	}
+
+	// Another drill's report, even one with the same findings, is not a base.
+	other := run(lookup)
+	other.Drill = "demo-fixed"
+	writeReport(t, "other-drill.json", other)
+	for _, args := range [][]string{{"compare", "base.json", "other-drill.json"}, {"compare", "other-drill.json", "base.json"}} {
+		code, stdout, stderr := execute(t, args...)
+		if code != runner.ExitUsage || stdout != "" || !strings.Contains(stderr, `drill "demo-fixed"`) || !strings.Contains(stderr, "same drill") {
+			t.Errorf("%v: exit %d, stdout %q, stderr %q", args, code, stdout, stderr)
+		}
+	}
 }
 
 func TestCompareRequiresCompletedOperationResults(t *testing.T) {

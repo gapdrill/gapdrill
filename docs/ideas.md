@@ -16,7 +16,7 @@ changes the drill or report formats or how isolation works.
 | # | Idea | Job | Effort | Status |
 |---|---|---|---|---|
 | 1 | [Zero-config drills](#1-zero-config-drills) | Prove | M | Shipped in v0.1 |
-| 2 | [Pull request gate](#2-pull-request-gate) | Show | M | In progress |
+| 2 | [Pull request gate](#2-pull-request-gate) | Show | M | Ships in v0.3 |
 | 3 | [Offline readiness index](#3-offline-readiness-index) | Show | M | Next up |
 | 4 | [Learn mode](#4-learn-mode-write-the-bundle-from-what-ran) | Explain and fix | M | Shipped in v0.2 |
 | 5 | [Upgrade and rollback drills](#5-upgrade-and-rollback-drills) | Prove | M | Proposed |
@@ -67,9 +67,11 @@ change is made.
 
 **Effort.** M. Needs findings with stable IDs in `report.json`.
 
-**Status.** In progress. Findings have a stable `id`, and `gapdrill compare`
-(v0.2) prints the new and fixed findings between two runs. Posting that on
-pull requests from the GitHub Action is next.
+**Status.** Ships in v0.3. Findings have a stable `id`, `gapdrill compare`
+(v0.2) prints the new and fixed findings between two runs, and the GitHub
+Action compares each pull request run with the base branch's latest run. With
+`fail-on: new` it fails only on new findings and newly failing operations, and
+with `comment: true` it keeps a pull request comment up to date.
 
 ## 3. Offline readiness index
 

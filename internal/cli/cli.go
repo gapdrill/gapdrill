@@ -271,6 +271,8 @@ the workload behind them, not on pod names or times.
 With --check-operations, also list operations that newly failed in HEAD.
 Operations match by name and type, including when a failure has no findings.
 
+Both reports must come from the same drill, matched by metadata.name.
+
 Exit codes are 0 for no regressions under the selected checks, 1 for a
 regression, 2 when a drill couldn't run and 3 for invalid input.`,
 		Example: "  gapdrill compare main-report/report.json gapdrill-report/report.json",
@@ -294,6 +296,12 @@ regression, 2 when a drill couldn't run and 3 for invalid input.`,
 						return fmt.Errorf("%s: %w", args[i], err)
 					}
 				}
+			}
+			// Findings of two different drills don't describe one change. CI
+			// can fetch the wrong drill's report when two drills share an
+			// artifact name.
+			if base.Drill != head.Drill {
+				return fmt.Errorf("%s is a report of drill %q and %s of drill %q; compare two runs of the same drill", args[0], base.Drill, args[1], head.Drill)
 			}
 			c := report.Compare(base, head, checkOperations)
 			fmt.Fprint(stdout, c.Markdown(head.Drill))

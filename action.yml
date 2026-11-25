@@ -27,6 +27,23 @@ inputs:
   artifact-name:
     description: Name of the report artifact. Change it when a job runs more than one drill.
     default: gapdrill-report
+  compare:
+    description: >-
+      On pull requests, compare the report with the latest completed run of
+      this workflow on the base branch, and add the new and fixed findings to
+      the job summary. Needs actions: read.
+    default: "true"
+  comment:
+    description: >-
+      Also post the comparison as a pull request comment, which later runs
+      update. Needs pull-requests: write.
+    default: "false"
+  fail-on:
+    description: >-
+      any: fail when an operation fails. new: on a pull request that could be
+      compared, fail only on findings the base branch's run didn't have, so a
+      change that leaves a known problem alone can pass.
+    default: any
 
 outputs:
   verdict:
@@ -38,6 +55,9 @@ outputs:
   report:
     description: Path to report.json.
     value: ${{ steps.run.outputs.report }}
+  new-findings:
+    description: true or false when the run was compared with the base branch's; empty otherwise.
+    value: ${{ steps.run.outputs.new-findings }}
 
 runs:
   using: composite
@@ -69,6 +89,11 @@ runs:
         DRILL: ${{ inputs.drill }}
         REPORT_DIR: ${{ inputs.report-dir }}
         ARGS: ${{ inputs.args }}
+        COMPARE: ${{ inputs.compare }}
+        COMMENT: ${{ inputs.comment }}
+        FAIL_ON: ${{ inputs.fail-on }}
+        ARTIFACT_NAME: ${{ inputs.artifact-name }}
+        GH_TOKEN: ${{ github.token }}
       run: bash "$GITHUB_ACTION_PATH/action/run.sh"
 
     - name: Upload the report

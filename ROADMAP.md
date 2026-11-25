@@ -30,17 +30,22 @@ that aren't scheduled yet are in [docs/ideas.md](docs/ideas.md).
   for pull request gates.
 - Learn mode: `--learn` lists every image the release pulled, marking the
   ones the bundle lacked ([design](docs/design/0003-learn-mode.md)).
-- A probe pod, to verify pod egress directly as well as by rule presence.
-- Blocked connections attributed to the pods that made them.
 
-## v0.3: real bundles, Helm revisions and operators
+## v0.3: real bundles, Helm revisions and release gates
 
+- The GitHub Action compares each pull request run with the base branch's
+  latest run. With `fail-on: new` it fails only on new findings and newly
+  failing operations, and it can keep a pull request comment up to date.
 - Drill the shipped OCI image-layout tar and optionally pin its SHA-256
   ([archive input](docs/design/0005-oci-archives.md)).
-- Future bundle inputs include Zarf packages and Hauler stores.
-- Operator workflows: apply manifests and wait for conditions.
+- Helm upgrade and rollback operations
+  ([design](docs/design/0004-helm-revisions.md)).
 - Check a saved report against the release's required operations, isolation
   evidence and optional archive SHA-256 with `gapdrill verify-report`.
+- A probe pod, to verify pod egress directly as well as by rule presence.
+- Blocked connections attributed to the pods that made them.
+- Future bundle inputs include Zarf packages and Hauler stores.
+- Operator workflows: apply manifests and wait for conditions.
 
 ## v0.4: faster feedback
 

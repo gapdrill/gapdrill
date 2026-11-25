@@ -8,6 +8,7 @@ on:
 
 permissions:
   contents: read
+  actions: read # the action compares pull request runs with the base branch's
 
 concurrency:
   group: e2e-${{ github.ref }}
@@ -71,9 +72,14 @@ jobs:
           BROKEN: ${{ steps.broken.outputs.verdict }}
           FIXED: ${{ steps.fixed.outputs.verdict }}
           REPORT: ${{ steps.broken.outputs.report }}
+          NEW_FINDINGS: ${{ steps.broken.outputs.new-findings }}
+          EVENT: ${{ github.event_name }}
         run: |
-          echo "broken demo: $BROKEN, fixed demo: $FIXED"
+          echo "broken demo: $BROKEN, fixed demo: $FIXED, new findings since the base branch: ${NEW_FINDINGS:-(not compared)}"
           [ "$BROKEN" = failed ] && [ "$FIXED" = passed ] && [ -s "$REPORT" ]
+          # On a pull request, the broken demo is compared with main's run,
+          # which has the same two bugs: nothing new.
+          if [ "$EVENT" = pull_request ]; then [ "$NEW_FINDINGS" = false ]; fi
 
   # Installs the latest release with the action's script, the way the action
   # does when it's used at a release tag: download, verify the signature and

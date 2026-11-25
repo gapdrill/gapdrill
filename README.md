@@ -159,9 +159,39 @@ or 4, for example from [azure/setup-helm](https://github.com/Azure/setup-helm).
 | `version` | the action's release | The gapdrill release to run |
 | `upload-report` | `true` | Upload the report as an artifact |
 | `artifact-name` | `gapdrill-report` | The artifact's name; change it when a job runs more than one drill |
+| `compare` | `true` | On pull requests, compare with the base branch's latest run and add new and fixed findings and newly failing operations to the job summary (v0.3; needs `actions: read`) |
+| `comment` | `false` | Also post the comparison as a pull request comment that later runs update (v0.3; needs `pull-requests: write`) |
+| `fail-on` | `any` | `new` fails a compared pull request only on findings the base branch's run didn't have and on operations that newly fail (v0.3) |
 
 Outputs: `verdict` (`passed`, `failed`, `error` or `invalid`), `exit-code`,
-and `report`, the path to `report.json`.
+`report`, the path to `report.json`, and `new-findings` (`true` or `false`
+when the run was compared).
+
+With `fail-on: new`, gapdrill gates pull requests on what they change: a
+project with known offline problems can adopt it without every pull request
+failing, and a pull request that adds a problem still fails. The base is the
+latest finished run of the same workflow on the base branch, so run the
+workflow on pushes to that branch too, with the same `artifact-name`. Without
+a base report, the action says so in a notice and gates on the drill's own
+result. A drill that couldn't run always fails the job.
+
+```yaml
+permissions:
+  contents: read
+  actions: read         # compare with the base branch's run
+  pull-requests: write  # only for comment: true
+
+jobs:
+  offline:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+      - uses: gapdrill/gapdrill@v0.3.0
+        with:
+          drill: gapdrill.yaml
+          fail-on: new
+          comment: true
+```
 
 ## Compare runs
 
@@ -172,9 +202,9 @@ gapdrill compare main-report/report.json gapdrill-report/report.json
 prints the findings that are new or fixed since the base run, as Markdown for a
 pull request comment. It exits 0 for no new findings, 1 for new findings,
 2 when a drill could not run, and 3 for invalid input such as an incomplete
-report. Check the head drill's verdict for its operation results. Findings match by
-their `id`, which depends on what they're about and the workload behind them,
-not on pod names or times.
+report or reports of two different drills. Check the head drill's verdict for
+its operation results. Findings match by their `id`, which depends on what
+they're about and the workload behind them, not on pod names or times.
 
 To gate a release on both new findings and newly failing operations, run
 

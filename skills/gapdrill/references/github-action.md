@@ -11,8 +11,9 @@ At a release tag the action runs these steps.
 4. Adds the report to the job summary.
 5. Uploads the report directory as an artifact.
 
-The v0.2.0 Action exits with the drill's status. A failed operation, an
-invalid input or a harness error fails the step.
+The Action exits with the drill's status: a failed operation, an invalid input
+or a harness error fails the step. From v0.3.0, `fail-on: new` narrows that
+to what a pull request changed (see "Comparing pull requests").
 
 ## A basic job
 
@@ -25,6 +26,7 @@ on:
 
 permissions:
   contents: read
+  actions: read            # lets v0.3.0+ compare pull requests with the base branch
 
 jobs:
   offline:
@@ -55,6 +57,9 @@ commit SHAs), and follow the same convention.
 | `version` | the action's release | The gapdrill release to run, such as `v0.2.0` |
 | `upload-report` | `true` | Upload the report directory as an artifact |
 | `artifact-name` | `gapdrill-report` | The artifact's name. Give each drill its own. |
+| `compare` | `true` | v0.3.0+. On pull requests, compare with the base branch's latest run (needs `actions: read`) |
+| `comment` | `false` | v0.3.0+. Also keep a pull request comment with the comparison up to date (needs `pull-requests: write`) |
+| `fail-on` | `any` | v0.3.0+. `new` fails a compared pull request only on new findings and newly failing operations |
 
 ## Outputs
 
@@ -63,31 +68,51 @@ commit SHAs), and follow the same convention.
 | `verdict` | `passed`, `failed`, `error` (the drill couldn't run) or `invalid` (bad input) |
 | `exit-code` | The exit code of `gapdrill run` |
 | `report` | The path to `report.json` |
+| `new-findings` | v0.3.0+. `true` or `false` when the run was compared, and empty otherwise |
 
 To act on the outputs in a later step, give the action an `id`, add
 `continue-on-error: true`, and read `steps.<id>.outputs.verdict`.
 
 ## Comparing pull requests
 
-Use the basic job above to gate on the strict drill's verdict. The
-`gapdrill compare` CLI in v0.2.0 can also compare the
-artifacts from two runs. Download the same drill's report from a trusted
-base-branch run and from the pull request run into separate directories.
+From v0.3.0 the Action compares each pull request run with the base branch's
+latest finished run of the same workflow and adds the new and fixed findings,
+and any newly failing operations, to the job summary.
+
+```yaml
+permissions:
+  contents: read
+  actions: read            # download the base branch's report
+  pull-requests: write     # only for comment: true
+# ...
+      - uses: gapdrill/gapdrill@v0.3.0
+        with:
+          drill: gapdrill.yaml
+          fail-on: new
+          comment: true
+```
+
+- **The workflow must also run on pushes to the base branch**, with the same
+  `artifact-name`. Pull request runs never serve as a base. Cancelled and
+  skipped runs are passed over.
+- **`fail-on: new`** fails a compared pull request only on findings the base
+  run didn't have and on operations that newly fail, so a project with known
+  problems can adopt gapdrill without every pull request failing.
+- **No base report** (the first run, an expired artifact, missing
+  `actions: read`, no `gh` on the runner, or a base report of another drill):
+  the Action writes a notice and gates on the drill's own result.
+- **A drill that couldn't run (exit 2) always fails the job.**
+- **`comment: true`** keeps one comment per `artifact-name` up to date. Pull
+  requests from forks get a read-only token, so the Action warns and carries
+  on.
+
+With v0.2.0, compare two downloaded reports yourself:
 
 ```sh
 gh run download "$BASE_RUN" --repo "$REPO" --name gapdrill-report --dir base-report
 gh run download "$HEAD_RUN" --repo "$REPO" --name gapdrill-report --dir head-report
 gapdrill compare base-report/report.json head-report/report.json
 ```
-
-This prints a Markdown diff. A comparison can exit 0 while the head drill
-has failed operations. Inspect both the diff and the head verdict.
-
-The proposed built-in gate introduces `compare`, `comment` and `fail-on`
-inputs and a `new-findings` output. The v0.2.0 Action has six inputs and
-three outputs, listed above. Before configuring the gate on another ref,
-check its root `action.yml` for those fields. Selecting a different CLI
-through `version` only replaces the binary.
 
 ## More than one drill in a job
 

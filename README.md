@@ -176,6 +176,18 @@ report. Check the head drill's verdict for its operation results. Findings match
 their `id`, which depends on what they're about and the workload behind them,
 not on pod names or times.
 
+To gate a release on both new findings and newly failing operations, run
+
+```sh
+gapdrill compare --check-operations main-report/report.json gapdrill-report/report.json
+```
+
+For example, a backup verification command can fail without a missing image
+or a network lookup. This check exits 1 and names the failed operation. It
+matches steps by name and type. A new, previously passing or previously
+skipped step that fails counts as a regression. A step that already failed
+in the base run can keep failing without blocking the comparison on its own.
+
 ## How it works
 
 1. **Prepare.** Starts a registry holding only your bundle's images, and

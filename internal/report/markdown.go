@@ -23,6 +23,9 @@ func (r *Report) Markdown() string {
 	}
 	p(" · %d bundle image%s\n\n", len(r.Bundle.Images), plural(len(r.Bundle.Images)))
 
+	if r.Bundle.ArchiveDigest != "" {
+		p("OCI image archive `%s`\n\n", r.Bundle.ArchiveDigest)
+	}
 	if len(r.Operations) > 0 {
 		p("| Operation | Result | Time | Why |\n|---|---|---|---|\n")
 		for _, op := range r.Operations {

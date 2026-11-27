@@ -198,11 +198,31 @@ There's no root needed on the host, and gapdrill never touches your
 kubeconfig or firewall. The full design is in
 [docs/design/0001-architecture.md](docs/design/0001-architecture.md).
 
+## Test a shipped image archive
+
+If your release ships an OCI image-layout tar, pass the same uncompressed tar
+you give customers. Gapdrill stages its image manifests, platforms and layers
+directly in the drill registry. The report records the SHA-256 of the entire
+archive in `bundle.archiveDigest`.
+
+```sh
+gapdrill run --chart ./charts/my-chart --oci-archive site-images.tar
+sha256sum site-images.tar
+```
+
+In a drill file, use `bundle.ociArchive: site-images.tar`. The path is
+relative to the drill. The archive must contain `oci-layout`, `index.json`
+and the referenced blobs. Modern Docker exports with the containerd image
+store can produce this format. Each top-level image needs its original
+reference so gapdrill can serve it under the name the chart pulls.
+[Archive format and naming](docs/design/0005-oci-archives.md)
+
 ## Drill file reference
 
 | Field | Meaning |
 |---|---|
 | `metadata.name` | Name of the drill (a lowercase DNS label). |
+| `bundle.ociArchive` | Shipped OCI image-layout tar, relative to the drill. Use this as the sole image source. |
 | `bundle.imagesFile` | File with one image reference per line; `#` starts a comment. Relative to the drill file. |
 | `bundle.images` | More image references, added to the file's. |
 | `cluster.nodeImage` | Override the kind node image (and so the Kubernetes version). |

@@ -74,6 +74,7 @@ type run struct {
 
 	drill   *spec.Drill
 	images  []mirror.Image
+	archive *registry.Archive
 	helmBin string
 
 	id, name   string
@@ -107,13 +108,21 @@ func Run(ctx context.Context, o Options) int {
 		o.ProbeURL = DefaultProbeURL
 	}
 	r := &run{o: o, p: newProgress(o.Stderr, o.Verbose), started: time.Now()}
-	if err := r.load(); err != nil {
+	runCtx, cancel := context.WithTimeout(ctx, o.Timeout)
+	defer cancel()
+	err := r.load(runCtx)
+	if r.archive != nil {
+		defer r.archive.Close()
+	}
+	if err != nil {
 		r.p.errorf("%v", err)
+		if runCtx.Err() != nil {
+			return ExitError
+		}
 		return ExitUsage
 	}
 	r.p.header(r.drill, len(r.images))
 
-	runCtx, cancel := context.WithTimeout(ctx, o.Timeout)
 	harnessErr := r.drillPhases(runCtx)
 	if errors.Is(runCtx.Err(), context.DeadlineExceeded) {
 		harnessErr = fmt.Errorf("the drill didn't finish within %s", o.Timeout)
@@ -140,49 +149,55 @@ func Run(ctx context.Context, o Options) int {
 	}
 }
 
-// Validate loads a drill and its bundle list without running anything.
-func Validate(path string) (*spec.Drill, []string, error) {
+// Validate checks the drill and its image source without starting a cluster.
+func Validate(ctx context.Context, path string) (*spec.Drill, []mirror.Image, error) {
 	d, err := spec.Load(path)
 	if err != nil {
 		return nil, nil, err
 	}
-	refs, err := bundleRefs(d)
+	images, archive, err := loadBundle(ctx, d)
+	if archive != nil {
+		archive.Close()
+	}
+	return d, images, err
+}
+
+func loadBundle(ctx context.Context, d *spec.Drill) ([]mirror.Image, *registry.Archive, error) {
+	if d.Bundle.OCIArchive != "" {
+		archive, err := registry.OpenArchive(ctx, d.Path(d.Bundle.OCIArchive))
+		if err != nil {
+			return nil, nil, fmt.Errorf("bundle.ociArchive: %w", err)
+		}
+		return archive.Images, archive, nil
+	}
+	refs, err := d.BundleImages()
 	if err != nil {
 		return nil, nil, err
 	}
-	return d, refs, nil
-}
-
-// bundleRefs returns the drill's bundle images, checking each reference.
-func bundleRefs(d *spec.Drill) ([]string, error) {
-	refs, err := d.BundleImages()
-	if err != nil {
-		return nil, err
-	}
+	images := make([]mirror.Image, 0, len(refs))
 	for _, ref := range refs {
-		if _, err := mirror.Parse(ref); err != nil {
-			return nil, fmt.Errorf("bundle: %w", err)
+		img, err := mirror.Parse(ref)
+		if err != nil {
+			return nil, nil, fmt.Errorf("bundle: %w", err)
 		}
+		images = append(images, img)
 	}
-	return refs, nil
+	return images, nil, nil
 }
 
-func (r *run) load() error {
+func (r *run) load(ctx context.Context) error {
 	d := r.o.Drill
-	var refs []string
 	var err error
 	if d == nil {
-		d, refs, err = Validate(r.o.DrillPath)
-	} else {
-		refs, err = bundleRefs(d)
-	}
-	if err != nil {
-		return fmt.Errorf("invalid drill: %w", err)
+		d, err = spec.Load(r.o.DrillPath)
+		if err != nil {
+			return fmt.Errorf("invalid drill: %w", err)
+		}
 	}
 	r.drill = d
-	for _, ref := range refs {
-		img, _ := mirror.Parse(ref)
-		r.images = append(r.images, img)
+	r.images, r.archive, err = loadBundle(ctx, d)
+	if err != nil {
+		return fmt.Errorf("invalid drill: %w", err)
 	}
 	for _, op := range d.Operations {
 		if op.HelmInstall != nil || op.HelmTest != nil {
@@ -279,7 +294,11 @@ func (r *run) buildReport(harnessErr error) *report.Report {
 	if r.obs != nil {
 		in.Evidence = r.attributedEvidence()
 	}
-	return report.Build(in)
+	rep := report.Build(in)
+	if r.archive != nil {
+		rep.Bundle.ArchiveDigest = r.archive.Digest
+	}
+	return rep
 }
 
 func (r *run) writeReport(rep *report.Report) ([]string, error) {

@@ -6,6 +6,7 @@ package spec
 import (
 	"errors"
 	"fmt"
+	"strings"
 )
 
 // Validate reports every problem in the drill at once, each prefixed with the
@@ -53,22 +54,30 @@ func (d *Drill) Validate() error {
 		}
 		seen[op.Name] = true
 
+		const choices = "helmInstall, helmUpgrade, helmRollback, helmTest, runCronJob, runCronJobs or exec"
 		switch op.typeCount() {
 		case 0:
-			add(f, "set one of helmInstall, helmTest, runCronJob, runCronJobs or exec")
+			add(f, "set one of "+choices)
 			continue
 		case 1:
 		default:
-			add(f, "set only one of helmInstall, helmTest, runCronJob, runCronJobs or exec")
+			add(f, "set only one of "+choices)
 			continue
 		}
 
+		if !installed && (op.HelmUpgrade != nil || op.HelmRollback != nil || op.HelmTest != nil) {
+			add(f+"."+op.Type(), "needs a helmInstall operation before it")
+		}
 		switch {
 		case op.HelmInstall != nil:
 			installed = true
-		case op.HelmTest != nil:
-			if !installed {
-				add(f+".helmTest", "needs a helmInstall operation before it")
+		case op.HelmUpgrade != nil:
+			if strings.TrimSpace(op.HelmUpgrade.Chart) == "" {
+				add(f+".helmUpgrade.chart", "is required")
+			}
+		case op.HelmRollback != nil:
+			if op.HelmRollback.Revision < 1 {
+				add(f+".helmRollback.revision", "must be a positive Helm revision number")
 			}
 		case op.RunCronJob != nil:
 			if !isDNSSubdomain(op.RunCronJob.Name) {

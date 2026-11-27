@@ -20,7 +20,7 @@ const (
 
 // Default timeouts and settle period, used when a drill doesn't set them.
 const (
-	DefaultHelmInstallTimeout = 5 * time.Minute
+	DefaultHelmReleaseTimeout = 5 * time.Minute
 	DefaultOperationTimeout   = 3 * time.Minute
 	DefaultSettle             = 5 * time.Second
 )
@@ -80,16 +80,33 @@ type Operation struct {
 	// after it ends, to catch effects that show up a moment later.
 	Settle *Duration `json:"settle,omitempty"`
 
-	HelmInstall *HelmInstallOp `json:"helmInstall,omitempty"`
-	HelmTest    *HelmTestOp    `json:"helmTest,omitempty"`
-	RunCronJob  *RunCronJobOp  `json:"runCronJob,omitempty"`
-	RunCronJobs *RunCronJobsOp `json:"runCronJobs,omitempty"`
-	Exec        *ExecOp        `json:"exec,omitempty"`
+	HelmInstall  *HelmInstallOp  `json:"helmInstall,omitempty"`
+	HelmUpgrade  *HelmUpgradeOp  `json:"helmUpgrade,omitempty"`
+	HelmRollback *HelmRollbackOp `json:"helmRollback,omitempty"`
+	HelmTest     *HelmTestOp     `json:"helmTest,omitempty"`
+	RunCronJob   *RunCronJobOp   `json:"runCronJob,omitempty"`
+	RunCronJobs  *RunCronJobsOp  `json:"runCronJobs,omitempty"`
+	Exec         *ExecOp         `json:"exec,omitempty"`
 }
 
 // HelmInstallOp installs (or upgrades) the release and waits for it.
 type HelmInstallOp struct {
 	Timeout *Duration `json:"timeout,omitempty"`
+}
+
+// HelmUpgradeOp upgrades the installed release to the specified chart.
+type HelmUpgradeOp struct {
+	Chart       string            `json:"chart"`
+	Version     string            `json:"version,omitempty"`
+	ValuesFiles []string          `json:"valuesFiles,omitempty"`
+	Set         map[string]string `json:"set,omitempty"`
+	Timeout     *Duration         `json:"timeout,omitempty"`
+}
+
+// HelmRollbackOp restores an explicit revision of the installed release.
+type HelmRollbackOp struct {
+	Revision int       `json:"revision"`
+	Timeout  *Duration `json:"timeout,omitempty"`
 }
 
 // HelmTestOp runs the chart's test hooks.
@@ -128,11 +145,13 @@ type ExecOp struct {
 
 // Operation type names, as used in reports.
 const (
-	TypeHelmInstall = "helmInstall"
-	TypeHelmTest    = "helmTest"
-	TypeRunCronJob  = "runCronJob"
-	TypeRunCronJobs = "runCronJobs"
-	TypeExec        = "exec"
+	TypeHelmInstall  = "helmInstall"
+	TypeHelmUpgrade  = "helmUpgrade"
+	TypeHelmRollback = "helmRollback"
+	TypeHelmTest     = "helmTest"
+	TypeRunCronJob   = "runCronJob"
+	TypeRunCronJobs  = "runCronJobs"
+	TypeExec         = "exec"
 )
 
 // Type returns the operation's type name, or "" when none is set.
@@ -140,6 +159,10 @@ func (o Operation) Type() string {
 	switch {
 	case o.HelmInstall != nil:
 		return TypeHelmInstall
+	case o.HelmUpgrade != nil:
+		return TypeHelmUpgrade
+	case o.HelmRollback != nil:
+		return TypeHelmRollback
 	case o.HelmTest != nil:
 		return TypeHelmTest
 	case o.RunCronJob != nil:
@@ -154,7 +177,10 @@ func (o Operation) Type() string {
 
 func (o Operation) typeCount() int {
 	n := 0
-	for _, set := range []bool{o.HelmInstall != nil, o.HelmTest != nil, o.RunCronJob != nil, o.RunCronJobs != nil, o.Exec != nil} {
+	for _, set := range []bool{
+		o.HelmInstall != nil, o.HelmUpgrade != nil, o.HelmRollback != nil, o.HelmTest != nil,
+		o.RunCronJob != nil, o.RunCronJobs != nil, o.Exec != nil,
+	} {
 		if set {
 			n++
 		}
@@ -166,7 +192,11 @@ func (o Operation) typeCount() int {
 func (o Operation) Timeout() time.Duration {
 	switch {
 	case o.HelmInstall != nil:
-		return o.HelmInstall.Timeout.Or(DefaultHelmInstallTimeout)
+		return o.HelmInstall.Timeout.Or(DefaultHelmReleaseTimeout)
+	case o.HelmUpgrade != nil:
+		return o.HelmUpgrade.Timeout.Or(DefaultHelmReleaseTimeout)
+	case o.HelmRollback != nil:
+		return o.HelmRollback.Timeout.Or(DefaultHelmReleaseTimeout)
 	case o.HelmTest != nil:
 		return o.HelmTest.Timeout.Or(DefaultOperationTimeout)
 	case o.RunCronJob != nil:

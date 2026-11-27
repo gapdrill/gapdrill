@@ -185,7 +185,7 @@ func (r *run) load() error {
 		r.images = append(r.images, img)
 	}
 	for _, op := range d.Operations {
-		if op.HelmInstall != nil || op.HelmTest != nil {
+		if op.HelmInstall != nil || op.HelmUpgrade != nil || op.HelmRollback != nil || op.HelmTest != nil {
 			if r.helmBin, err = exec.LookPath("helm"); err != nil {
 				return errors.New("helm isn't on PATH, and the drill has Helm operations")
 			}

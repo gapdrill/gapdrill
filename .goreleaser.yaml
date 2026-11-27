@@ -50,6 +50,7 @@ changelog:
 
 release:
   prerelease: auto
+  use_existing_draft: true
   footer: |
     ## Verify this release
 

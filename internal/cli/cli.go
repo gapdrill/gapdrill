@@ -66,17 +66,18 @@ the operations users depend on and reports which ones fail, and why.`,
 // autoFlags describe a drill built from flags instead of a drill file, for
 // `run --chart` and `init`.
 type autoFlags struct {
-	chart, name, namespace, imagesFile string
-	images, values, set                []string
+	chart, name, namespace, imagesFile, ociArchive string
+	images, values, set                            []string
 }
 
 // autoFlagNames are the flags that only mean something with --chart.
-var autoFlagNames = []string{"images", "image", "name", "namespace", "values", "set"}
+var autoFlagNames = []string{"images", "image", "oci-archive", "name", "namespace", "values", "set"}
 
 func (a *autoFlags) register(cmd *cobra.Command) {
 	f := cmd.Flags()
 	f.StringVar(&a.chart, "chart", "", "the chart to drill: a local chart directory or any reference Helm accepts")
 	f.StringVar(&a.imagesFile, "images", "", "file listing the bundle's images, one per line")
+	f.StringVar(&a.ociArchive, "oci-archive", "", "shipped OCI image-layout tar containing the release images")
 	f.StringArrayVar(&a.images, "image", nil, "an image in the bundle (repeatable)")
 	f.StringVar(&a.name, "name", "", "release name (default: the chart's name)")
 	f.StringVar(&a.namespace, "namespace", "", "release namespace (default: the release name)")
@@ -87,8 +88,8 @@ func (a *autoFlags) register(cmd *cobra.Command) {
 // drill builds the drill the flags describe. Paths are relative to the
 // current directory.
 func (a *autoFlags) drill() (*spec.Drill, error) {
-	if a.imagesFile == "" && len(a.images) == 0 {
-		return nil, errors.New("--chart needs the bundle's images: --images FILE, --image REF, or both")
+	if a.ociArchive == "" && a.imagesFile == "" && len(a.images) == 0 {
+		return nil, errors.New("--chart needs the bundle's images: use --oci-archive TAR or supply --images FILE or --image REF")
 	}
 	var set map[string]string
 	for _, kv := range a.set {
@@ -110,6 +111,7 @@ func (a *autoFlags) drill() (*spec.Drill, error) {
 		Name:        a.name,
 		Namespace:   a.namespace,
 		ImagesFile:  a.imagesFile,
+		OCIArchive:  a.ociArchive,
 		Images:      a.images,
 		ValuesFiles: a.values,
 		Set:         set,
@@ -330,8 +332,8 @@ func newValidate(stdout io.Writer) *cobra.Command {
 		Use:   "validate",
 		Short: "Check a drill file without running it",
 		Args:  cobra.NoArgs,
-		RunE: func(*cobra.Command, []string) error {
-			d, images, err := runner.Validate(path)
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			d, images, err := runner.Validate(cmd.Context(), path)
 			if err != nil {
 				return err
 			}

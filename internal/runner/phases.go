@@ -76,7 +76,12 @@ func (r *run) prepareBundle(ctx context.Context) error {
 	r.bundleDigests = make(map[string]string, len(r.images))
 	for _, img := range r.images {
 		r.p.detail("copying %s", img)
-		digest, err := reg.Copy(ctx, img, arch)
+		var digest string
+		if r.archive != nil {
+			digest, err = r.archive.Push(ctx, reg, img)
+		} else {
+			digest, err = reg.Copy(ctx, img, arch)
+		}
 		if err != nil {
 			return err
 		}

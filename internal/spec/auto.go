@@ -23,6 +23,7 @@ type AutoOptions struct {
 	// Name defaults to the chart's name, and Namespace to Name.
 	Name, Namespace string
 	ImagesFile      string
+	OCIArchive      string
 	Images          []string
 	ValuesFiles     []string
 	Set             map[string]string
@@ -50,7 +51,7 @@ func Auto(o AutoOptions) (*Drill, error) {
 		APIVersion: APIVersion,
 		Kind:       Kind,
 		Metadata:   Metadata{Name: name},
-		Bundle:     Bundle{ImagesFile: o.ImagesFile, Images: o.Images},
+		Bundle:     Bundle{ImagesFile: o.ImagesFile, Images: o.Images, OCIArchive: o.OCIArchive},
 		Release: Release{
 			Chart:       o.Chart,
 			Name:        name,
@@ -128,6 +129,7 @@ func InitFile(d *Drill, dir string) ([]byte, error) {
 	f := *d
 	f.Release.Chart = relPath(d, dir, d.Release.Chart, true)
 	f.Bundle.ImagesFile = relPath(d, dir, d.Bundle.ImagesFile, false)
+	f.Bundle.OCIArchive = relPath(d, dir, d.Bundle.OCIArchive, false)
 	f.Release.ValuesFiles = make([]string, len(d.Release.ValuesFiles))
 	for i, v := range d.Release.ValuesFiles {
 		f.Release.ValuesFiles[i] = relPath(d, dir, v, false)
@@ -173,6 +175,9 @@ kind: {{ .Kind }}
 metadata:
   name: {{ .Metadata.Name }}
 bundle:
+{{- if .Bundle.OCIArchive }}
+  ociArchive: {{ q .Bundle.OCIArchive }}
+{{- end }}
 {{- if .Bundle.ImagesFile }}
   imagesFile: {{ q .Bundle.ImagesFile }} # the images the offline bundle ships, one per line
 {{- end }}

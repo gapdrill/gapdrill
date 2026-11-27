@@ -13,6 +13,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 
@@ -57,12 +58,21 @@ func Run(ctx context.Context, env Env, op spec.Operation) Result {
 	switch {
 	case op.HelmInstall != nil:
 		return helmInstall(ctx, env, timeout)
+	case op.HelmUpgrade != nil:
+		up := op.HelmUpgrade
+		args := []string{"upgrade"}
+		if up.Version != "" {
+			args = append(args, "--version", up.Version)
+		}
+		return runHelmRevision(ctx, env, timeout, appendHelmValues(args, up.ValuesFiles, up.Set), up.Chart)
+	case op.HelmRollback != nil:
+		return runHelmRevision(ctx, env, timeout, []string{"rollback"}, strconv.Itoa(op.HelmRollback.Revision))
 	case op.HelmTest != nil:
 		return helmTest(ctx, env, timeout)
 	case op.RunCronJob != nil:
 		return runCronJob(ctx, env, op.RunCronJob, timeout)
 	case op.Exec != nil:
-		return runTool(ctx, timeout, env.Dir, []string{
+		return runToolWithTimeout(ctx, timeout, env.Dir, []string{
 			"KUBECONFIG=" + env.Kubeconfig,
 			"GAPDRILL_RELEASE=" + env.Release,
 			"GAPDRILL_NAMESPACE=" + env.Namespace,
@@ -80,18 +90,30 @@ func HelmInstallArgs(env Env, timeout time.Duration) []string {
 		"--wait", "--timeout", timeout.String(),
 		"--kubeconfig", env.Kubeconfig,
 	}
-	for _, f := range env.ValuesFiles {
+	return appendHelmValues(args, env.ValuesFiles, env.Set)
+}
+
+func appendHelmValues(args, files []string, set map[string]string) []string {
+	for _, f := range files {
 		args = append(args, "--values", f)
 	}
-	keys := make([]string, 0, len(env.Set))
-	for k := range env.Set {
+	keys := make([]string, 0, len(set))
+	for k := range set {
 		keys = append(keys, k)
 	}
 	sort.Strings(keys)
 	for _, k := range keys {
-		args = append(args, "--set", k+"="+env.Set[k])
+		args = append(args, "--set", k+"="+set[k])
 	}
 	return args
+}
+
+// Helm applies --timeout separately to hooks and resource readiness. Give it
+// the whole drill context so it can record a failed revision before rollback.
+func runHelmRevision(ctx context.Context, env Env, timeout time.Duration, args []string, target string) Result {
+	args = append(args, "--namespace", env.Namespace, "--kubeconfig", env.Kubeconfig, "--wait", "--timeout", timeout.String())
+	args = append(args, "--", env.Release, target)
+	return runTool(ctx, env.Dir, nil, env.HelmBin, args...)
 }
 
 func helmInstall(ctx context.Context, env Env, timeout time.Duration) Result {
@@ -117,7 +139,7 @@ func helmWatched(ctx context.Context, env Env, timeout time.Duration, what strin
 	}
 	// Helm enforces its own --timeout; the extra minute only guards against
 	// Helm itself hanging.
-	res := runTool(ctx, timeout+time.Minute, env.Dir, nil, env.HelmBin, args...)
+	res := runToolWithTimeout(ctx, timeout+time.Minute, env.Dir, nil, env.HelmBin, args...)
 	if res.Err != nil {
 		select {
 		case image := <-stuck:
@@ -128,9 +150,17 @@ func helmWatched(ctx context.Context, env Env, timeout time.Duration, what strin
 	return res
 }
 
-func runTool(ctx context.Context, limit time.Duration, dir string, extraEnv []string, name string, args ...string) Result {
+func runToolWithTimeout(ctx context.Context, limit time.Duration, dir string, extraEnv []string, name string, args ...string) Result {
 	ctx, cancel := context.WithTimeout(ctx, limit)
 	defer cancel()
+	res := runTool(ctx, dir, extraEnv, name, args...)
+	if errors.Is(ctx.Err(), context.DeadlineExceeded) {
+		res.Err = fmt.Errorf("%s timed out after %s", filepath.Base(name), limit)
+	}
+	return res
+}
+
+func runTool(ctx context.Context, dir string, extraEnv []string, name string, args ...string) Result {
 	cmd := exec.CommandContext(ctx, name, args...)
 	cmd.Dir = dir
 	cmd.Env = append(os.Environ(), extraEnv...)
@@ -139,12 +169,8 @@ func runTool(ctx context.Context, limit time.Duration, dir string, extraEnv []st
 	cmd.Stdout, cmd.Stderr = &out, &out
 	err := cmd.Run()
 	output := Tail(out.String(), outputLines)
-	tool := filepath.Base(name)
-	switch {
-	case errors.Is(ctx.Err(), context.DeadlineExceeded):
-		return Result{Output: output, Err: fmt.Errorf("%s timed out after %s", tool, limit)}
-	case err != nil:
-		return Result{Output: output, Err: fmt.Errorf("%s failed: %s", tool, errorLine(output, err))}
+	if err != nil {
+		return Result{Output: output, Err: fmt.Errorf("%s failed: %s", filepath.Base(name), errorLine(output, err))}
 	}
 	return Result{Output: output}
 }

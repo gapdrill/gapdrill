@@ -45,10 +45,12 @@ type Comparison struct {
 	Fixed []Finding
 	// Unchanged counts the findings in both.
 	Unchanged int
+	// NewlyFailed lists newly failing operations in head order when requested.
+	NewlyFailed []Operation
 }
 
-// Compare matches the findings of two reports by ID.
-func Compare(base, head *Report) Comparison {
+// Compare matches findings by ID and optionally checks operation outcomes.
+func Compare(base, head *Report, checkOperations bool) Comparison {
 	b, h := findingsByID(base), findingsByID(head)
 	var c Comparison
 	for id, f := range h {
@@ -65,7 +67,35 @@ func Compare(base, head *Report) Comparison {
 	}
 	sortByPrecedence(c.New)
 	sortByPrecedence(c.Fixed)
+	if checkOperations {
+		c.NewlyFailed = newlyFailedOperations(base, head)
+	}
 	return c
+}
+
+func newlyFailedOperations(base, head *Report) []Operation {
+	type key struct{ name, kind string }
+	// Expanded CronJob names can coincide with another named step. Match one
+	// baseline failure at a time so an additional failure stays visible.
+	failed := make(map[key]int)
+	for _, op := range base.Operations {
+		if op.Status == StatusFailed {
+			failed[key{op.Name, op.Type}]++
+		}
+	}
+	var newlyFailed []Operation
+	for _, op := range head.Operations {
+		if op.Status != StatusFailed {
+			continue
+		}
+		k := key{op.Name, op.Type}
+		if failed[k] > 0 {
+			failed[k]--
+			continue
+		}
+		newlyFailed = append(newlyFailed, op)
+	}
+	return newlyFailed
 }
 
 func findingsByID(r *Report) map[string]Finding {
@@ -106,7 +136,11 @@ func (c Comparison) Markdown(drill string) string {
 	rest := fmt.Sprintf("%d fixed, %d unchanged.", len(c.Fixed), c.Unchanged)
 	switch n := len(c.New); n {
 	case 0:
-		fmt.Fprintf(&b, "**✓ No new offline problems** since the base run. %s\n\n", rest)
+		if len(c.NewlyFailed) > 0 {
+			fmt.Fprintf(&b, "**✗ Operations regressed** since the base run. 0 new findings, %s\n\n", rest)
+		} else {
+			fmt.Fprintf(&b, "**✓ No new offline problems** since the base run. %s\n\n", rest)
+		}
 	case 1:
 		fmt.Fprintf(&b, "**✗ 1 new offline problem** since the base run. %s\n\n", rest)
 	default:
@@ -126,6 +160,14 @@ func (c Comparison) Markdown(drill string) string {
 		b.WriteString("\n")
 	}
 	list("New", c.New, true)
+	if len(c.NewlyFailed) > 0 {
+		b.WriteString("### Newly failing operations\n\n")
+		for _, op := range c.NewlyFailed {
+			label := fmt.Sprintf("%s (%s)", op.Name, op.Type)
+			fmt.Fprintf(&b, "    %s\n", strings.Join(strings.Fields(label), " "))
+		}
+		b.WriteString("\n")
+	}
 	list("Fixed", c.Fixed, false)
 	return b.String()
 }

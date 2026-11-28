@@ -25,6 +25,21 @@ Nested platform descriptors inherit the top-level repository. Multiple names
 can identify one manifest. Conflicting definitions for the same normalized
 name make the input invalid.
 
+## Pin the delivery in a release pipeline
+
+An optional `bundle.archiveDigest` identifies the approved archive using
+`sha256:` followed by 64 lowercase hexadecimal digits. A pipeline can supply
+the same value independently with `--archive-digest` on `run` or `validate`.
+It also works with `run --chart`. Using the flag with `init` writes the pin
+into the drill. If both a drill and a flag supply a pin, they must agree.
+An explicitly empty flag is invalid, including when a CI variable is empty.
+
+Gapdrill compares the pin with the digest of the exact stream it staged.
+A mismatch returns exit 3 before Docker, prints the expected and observed
+digests, and creates no drill report. A release team can pin a value from
+its signed release metadata. Digest comparison establishes agreement with
+that value. Signature verification belongs to the process that supplies it.
+
 ## Staging and execution
 
 Gapdrill reads the tar once, hashes the full byte stream and stages the

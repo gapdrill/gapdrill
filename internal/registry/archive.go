@@ -37,7 +37,7 @@ type Archive struct {
 
 // OpenArchive stages and checks the archive before any registry or cluster
 // is started. The caller owns the snapshot until Close.
-func OpenArchive(ctx context.Context, filename string) (*Archive, error) {
+func OpenArchive(ctx context.Context, filename, expectedDigest string) (*Archive, error) {
 	info, err := os.Stat(filename)
 	if err != nil {
 		return nil, err
@@ -55,11 +55,14 @@ func OpenArchive(ctx context.Context, filename string) (*Archive, error) {
 		return nil, err
 	}
 	a := &Archive{dir: dir, descriptors: make(map[mirror.Image]v1.Descriptor)}
-	if err := a.stage(ctx, f); err != nil {
-		a.Close()
-		return nil, fmt.Errorf("read OCI archive %s: %w", filename, err)
+	err = a.stage(ctx, f)
+	if err == nil && expectedDigest != "" && a.Digest != expectedDigest {
+		err = fmt.Errorf("archive digest mismatch: expected %s, got %s", expectedDigest, a.Digest)
 	}
-	if err := a.readIndex(ctx); err != nil {
+	if err == nil {
+		err = a.readIndex(ctx)
+	}
+	if err != nil {
 		a.Close()
 		return nil, fmt.Errorf("read OCI archive %s: %w", filename, err)
 	}

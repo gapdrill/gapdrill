@@ -9,6 +9,26 @@ import (
 	"strings"
 )
 
+// ExpectedArchiveDigest reconciles a drill's pin with an optional CI pin.
+func (b Bundle) ExpectedArchiveDigest(supplied string) (string, error) {
+	if supplied == "" {
+		supplied = b.ArchiveDigest
+	}
+	if supplied == "" {
+		return "", nil
+	}
+	if b.OCIArchive == "" {
+		return "", errors.New("requires bundle.ociArchive")
+	}
+	if !archiveSHA256.MatchString(supplied) {
+		return "", errors.New("expected sha256: followed by 64 lowercase hex digits")
+	}
+	if b.ArchiveDigest != "" && b.ArchiveDigest != supplied {
+		return "", fmt.Errorf("drill requires %s, supplied %s", b.ArchiveDigest, supplied)
+	}
+	return supplied, nil
+}
+
 // Validate reports every problem in the drill at once, each prefixed with the
 // field it belongs to.
 func (d *Drill) Validate() error {
@@ -32,6 +52,9 @@ func (d *Drill) Validate() error {
 	}
 	if d.Bundle.OCIArchive != "" && hasList {
 		add("bundle", "ociArchive cannot be combined with imagesFile or images")
+	}
+	if _, err := d.Bundle.ExpectedArchiveDigest(""); err != nil {
+		add("bundle.archiveDigest", "%v", err)
 	}
 	if d.Release.Chart == "" {
 		add("release.chart", "is required")

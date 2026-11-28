@@ -229,12 +229,24 @@ store can produce this format. Each top-level image needs its original
 reference so gapdrill can serve it under the name the chart pulls.
 [Archive format and naming](docs/design/0005-oci-archives.md)
 
+For a release gate, take the expected SHA-256 from the approved release
+metadata. Supply it as `bundle.archiveDigest` in the drill, or pass it to CI
+in the form `sha256:<64 lowercase hex digits>`.
+
+```sh
+gapdrill run -f delivery-drill.yaml --archive-digest "${RELEASE_ARCHIVE_DIGEST:?}"
+```
+
+A mismatch prints the expected and observed digests and exits 3 before
+cluster setup. `gapdrill validate` accepts the same flag.
+
 ## Drill file reference
 
 | Field | Meaning |
 |---|---|
 | `metadata.name` | Name of the drill (a lowercase DNS label). |
 | `bundle.ociArchive` | Shipped OCI image-layout tar, relative to the drill. Use this as the sole image source. |
+| `bundle.archiveDigest` | Optional SHA-256 pin for the complete tar supplied by `ociArchive`. |
 | `bundle.imagesFile` | File with one image reference per line; `#` starts a comment. Relative to the drill file. |
 | `bundle.images` | More image references, added to the file's. |
 | `cluster.nodeImage` | Override the kind node image (and so the Kubernetes version). |

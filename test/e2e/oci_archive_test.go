@@ -87,11 +87,12 @@ spec:
 		t.Fatal(err)
 	}
 
-	r, code, _ := gapdrill(t, "--chart", chart, "--oci-archive", path)
+	pin := fmt.Sprintf("sha256:%x", sha256.Sum256(data))
+	r, code, _ := gapdrill(t, "--chart", chart, "--oci-archive", path, "--archive-digest", pin)
 	if code != 1 || r.Verdict != report.Failed || !r.Isolation.Verified || r.Isolation.Learn {
 		t.Fatalf("want a failed strict drill, got exit %d, report %+v", code, r)
 	}
-	if r.Bundle.ArchiveDigest != fmt.Sprintf("sha256:%x", sha256.Sum256(data)) || len(r.Bundle.Images) != 1 || r.Bundle.Images[0] != shipped {
+	if r.Bundle.ArchiveDigest != pin || len(r.Bundle.Images) != 1 || r.Bundle.Images[0] != shipped {
 		t.Fatalf("wrong delivered archive: %+v", r.Bundle)
 	}
 	if op := operation(t, r, "install"); op.Status != report.StatusPassed {

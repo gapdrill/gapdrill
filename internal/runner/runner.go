@@ -51,6 +51,8 @@ const (
 // Options configure a drill run.
 type Options struct {
 	DrillPath string
+	// ArchiveDigest is the expected digest supplied by the caller.
+	ArchiveDigest string
 	// Drill, when set, is run instead of the drill at DrillPath: it's how
 	// `gapdrill run --chart` runs a drill built from flags.
 	Drill     *spec.Drill
@@ -150,21 +152,25 @@ func Run(ctx context.Context, o Options) int {
 }
 
 // Validate checks the drill and its image source without starting a cluster.
-func Validate(ctx context.Context, path string) (*spec.Drill, []mirror.Image, error) {
+func Validate(ctx context.Context, path, archiveDigest string) (*spec.Drill, []mirror.Image, error) {
 	d, err := spec.Load(path)
 	if err != nil {
 		return nil, nil, err
 	}
-	images, archive, err := loadBundle(ctx, d)
+	images, archive, err := loadBundle(ctx, d, archiveDigest)
 	if archive != nil {
 		archive.Close()
 	}
 	return d, images, err
 }
 
-func loadBundle(ctx context.Context, d *spec.Drill) ([]mirror.Image, *registry.Archive, error) {
+func loadBundle(ctx context.Context, d *spec.Drill, suppliedDigest string) ([]mirror.Image, *registry.Archive, error) {
+	digest, err := d.Bundle.ExpectedArchiveDigest(suppliedDigest)
+	if err != nil {
+		return nil, nil, fmt.Errorf("bundle.archiveDigest: %w", err)
+	}
 	if d.Bundle.OCIArchive != "" {
-		archive, err := registry.OpenArchive(ctx, d.Path(d.Bundle.OCIArchive))
+		archive, err := registry.OpenArchive(ctx, d.Path(d.Bundle.OCIArchive), digest)
 		if err != nil {
 			return nil, nil, fmt.Errorf("bundle.ociArchive: %w", err)
 		}
@@ -195,7 +201,7 @@ func (r *run) load(ctx context.Context) error {
 		}
 	}
 	r.drill = d
-	r.images, r.archive, err = loadBundle(ctx, d)
+	r.images, r.archive, err = loadBundle(ctx, d, r.o.ArchiveDigest)
 	if err != nil {
 		return fmt.Errorf("invalid drill: %w", err)
 	}

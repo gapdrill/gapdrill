@@ -98,7 +98,7 @@ func TestArchivePushPreservesImageAndIndex(t *testing.T) {
 		t.Fatal(err)
 	}
 	ctx := t.Context()
-	a, err := OpenArchive(ctx, path)
+	a, err := OpenArchive(ctx, path, "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -203,7 +203,7 @@ func TestArchiveRejectsIncompleteOrAmbiguousContent(t *testing.T) {
 			path := writeTestArchive(t, string(p))
 			scratch := t.TempDir()
 			t.Setenv("TMPDIR", scratch)
-			if _, err := OpenArchive(t.Context(), path); err == nil || !strings.Contains(err.Error(), tc.want) {
+			if _, err := OpenArchive(t.Context(), path, ""); err == nil || !strings.Contains(err.Error(), tc.want) {
 				t.Fatalf("want %q, got %v", tc.want, err)
 			}
 			entries, err := os.ReadDir(scratch)
@@ -229,12 +229,12 @@ func TestArchiveCancelsAndRejectsDuplicateMetadata(t *testing.T) {
 	if err := os.WriteFile(path, data.Bytes(), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := OpenArchive(t.Context(), path); !errors.Is(err, os.ErrExist) {
+	if _, err := OpenArchive(t.Context(), path, ""); !errors.Is(err, os.ErrExist) {
 		t.Fatalf("duplicate index: %v", err)
 	}
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
-	if _, err := OpenArchive(ctx, path); !errors.Is(err, context.Canceled) {
+	if _, err := OpenArchive(ctx, path, ""); !errors.Is(err, context.Canceled) {
 		t.Fatalf("canceled import: %v", err)
 	}
 }

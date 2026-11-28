@@ -24,6 +24,7 @@ type AutoOptions struct {
 	Name, Namespace string
 	ImagesFile      string
 	OCIArchive      string
+	ArchiveDigest   string
 	Images          []string
 	ValuesFiles     []string
 	Set             map[string]string
@@ -51,7 +52,10 @@ func Auto(o AutoOptions) (*Drill, error) {
 		APIVersion: APIVersion,
 		Kind:       Kind,
 		Metadata:   Metadata{Name: name},
-		Bundle:     Bundle{ImagesFile: o.ImagesFile, Images: o.Images, OCIArchive: o.OCIArchive},
+		Bundle: Bundle{
+			ImagesFile: o.ImagesFile, Images: o.Images,
+			OCIArchive: o.OCIArchive, ArchiveDigest: o.ArchiveDigest,
+		},
 		Release: Release{
 			Chart:       o.Chart,
 			Name:        name,
@@ -177,6 +181,9 @@ metadata:
 bundle:
 {{- if .Bundle.OCIArchive }}
   ociArchive: {{ q .Bundle.OCIArchive }}
+{{- end }}
+{{- if .Bundle.ArchiveDigest }}
+  archiveDigest: {{ q .Bundle.ArchiveDigest }}
 {{- end }}
 {{- if .Bundle.ImagesFile }}
   imagesFile: {{ q .Bundle.ImagesFile }} # the images the offline bundle ships, one per line

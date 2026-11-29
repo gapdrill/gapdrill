@@ -176,37 +176,6 @@ report. Check the head drill's verdict for its operation results. Findings match
 their `id`, which depends on what they're about and the workload behind them,
 not on pod names or times.
 
-## Gate a release on a saved report
-
-A chart with no Helm test hooks can pass a drill with its test step skipped.
-If an offline rollout depends on that step, require it explicitly in the
-release job. Use a report produced by your trusted CI workflow.
-
-```sh
-gapdrill verify-report gapdrill-report/report.json \
-  --require-operation install --require-operation chart-tests \
-  --archive-digest "${RELEASE_ARCHIVE_DIGEST:?}"
-```
-
-The gate checks that the probe was reachable before isolation and unreachable
-afterward, that at least one operation ran, and that every operation that ran
-passed. Each required name must appear and pass every time it appears. Use the
-exact name from the report for a CronJob, such as `cronjobs/backup`. Warnings
-on a passed operation are allowed.
-
-The optional digest matches the recorded OCI tar against the expected
-SHA-256 from your release metadata. Omit it for image-list drills or older
-reports. The command reads JSON locally and needs neither Docker nor Helm.
-It evaluates the report's contents. Its authenticity comes from the workflow
-that produced and delivered it.
-
-| Exit | Meaning |
-|---|---|
-| 0 | The report meets the offline release requirements. |
-| 1 | A required operation or archive check failed, an operation failed, or all operations were skipped. |
-| 2 | The drill errored, ran in learn mode, or lacked verified isolation. |
-| 3 | The input or report is invalid. |
-
 ## How it works
 
 1. **Prepare.** Starts a registry holding only your bundle's images, and
@@ -258,6 +227,37 @@ gapdrill run -f delivery-drill.yaml --archive-digest "${RELEASE_ARCHIVE_DIGEST:?
 
 A mismatch prints the expected and observed digests and exits 3 before
 cluster setup. `gapdrill validate` accepts the same flag.
+
+## Gate a release on a saved report
+
+A chart with no Helm test hooks can pass a drill with its test step skipped.
+If an offline rollout depends on that step, require it explicitly in the
+release job. Use a report produced by your trusted CI workflow.
+
+```sh
+gapdrill verify-report gapdrill-report/report.json \
+  --require-operation install --require-operation chart-tests \
+  --archive-digest "${RELEASE_ARCHIVE_DIGEST:?}"
+```
+
+The gate checks that the probe was reachable before isolation and unreachable
+afterward, that at least one operation ran, and that every operation that ran
+passed. Each required name must appear and pass every time it appears. Use the
+exact name from the report for a CronJob, such as `cronjobs/backup`. Warnings
+on a passed operation are allowed.
+
+The optional digest matches the recorded OCI tar against the expected
+SHA-256 from your release metadata. Omit it for image-list drills or older
+reports. The command reads JSON locally and needs neither Docker nor Helm.
+It evaluates the report's contents. Its authenticity comes from the workflow
+that produced and delivered it.
+
+| Exit | Meaning |
+|---|---|
+| 0 | The report meets the offline release requirements. |
+| 1 | A required operation or archive check failed, an operation failed, or all operations were skipped. |
+| 2 | The drill errored, ran in learn mode, or lacked verified isolation. |
+| 3 | The input or report is invalid. |
 
 ## Drill file reference
 

@@ -1,0 +1,76 @@
+name: Offline delivery pilot for kube-state-metrics
+
+on:
+  push:
+    branches: [validation/kube-state-metrics]
+
+permissions:
+  contents: read
+
+jobs:
+  upstream-chart:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    env:
+      PILOT: .github/validation/kube-state-metrics
+      IMAGE: registry.k8s.io/kube-state-metrics/kube-state-metrics:v2.20.0
+      PROXY: quay.io/brancz/kube-rbac-proxy:v0.23.1
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Check out the unmodified kube-state-metrics 9.1.0 chart
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: prometheus-community/helm-charts
+          ref: 74def3ae32a69d70d3c579dc56dfcf831cfebec9
+          path: .github/validation/kube-state-metrics/upstream
+          sparse-checkout: charts/kube-state-metrics
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: "1.27.x"
+      - uses: azure/setup-helm@2f5e7bc67f1f9972ab16657bb795f36d8f04de0e # v5.1.0
+        with:
+          version: v3.22.1
+      - name: Prepare a site delivery with the default image
+        run: |
+          set -eu
+          if ! command -v skopeo >/dev/null; then
+            sudo apt-get update -qq
+            sudo apt-get install -y --no-install-recommends skopeo
+          fi
+          go build -o "$RUNNER_TEMP/gapdrill" ./cmd/gapdrill
+          echo "$RUNNER_TEMP" >> "$GITHUB_PATH"
+          skopeo --override-os linux --override-arch amd64 copy "docker://$IMAGE" "oci:$RUNNER_TEMP/layout:release"
+          index="$RUNNER_TEMP/layout/index.json"
+          jq --arg ref "$IMAGE" '.manifests[0].annotations["org.opencontainers.image.ref.name"] = $ref' "$index" > "$index.new"
+          mv "$index.new" "$index"
+          tar -cf "$PILOT/images.tar" -C "$RUNNER_TEMP/layout" oci-layout index.json blobs
+          pin="sha256:$(sha256sum "$PILOT/images.tar" | cut -d ' ' -f 1)"
+          echo "PIN=$pin" >> "$GITHUB_ENV"
+          echo "Site delivery $pin"
+      - name: Install offline and read a live metric
+        run: |
+          gapdrill run -f "$PILOT/default.yaml" --archive-digest "$PIN" --report-dir reports/default
+          gapdrill verify-report reports/default/report.json --archive-digest "$PIN" \
+            --require-operation install --require-operation read-namespace-metrics
+      - name: Detect the omitted image when the optional RBAC proxy is enabled
+        run: |
+          result=0
+          gapdrill run -f "$PILOT/rbac-proxy.yaml" --archive-digest "$PIN" --report-dir reports/rbac-proxy || result=$?
+          test "$result" -eq 1
+          gate=0
+          gapdrill verify-report reports/rbac-proxy/report.json --archive-digest "$PIN" --require-operation install || gate=$?
+          test "$gate" -eq 1
+          jq -e --arg proxy "$PROXY" --arg pin "$PIN" '
+            .isolation.verified and .bundle.archiveDigest == $pin and
+            any(.operations[]; .name == "install" and .status == "failed" and
+              any(.findings[]; .kind == "missing-image" and .image == $proxy))
+          ' reports/rbac-proxy/report.json
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ !cancelled() }}
+        with:
+          name: kube-state-metrics-offline-reports
+          path: reports/
+          if-no-files-found: error

@@ -148,8 +148,9 @@ func parseImageList(b []byte) ([]string, error) {
 }
 
 var (
-	dnsLabel     = regexp.MustCompile(`^[a-z0-9]([-a-z0-9]*[a-z0-9])?$`)
-	dnsSubdomain = regexp.MustCompile(`^[a-z0-9]([-a-z0-9.]*[a-z0-9])?$`)
+	archiveSHA256 = regexp.MustCompile(`^sha256:[0-9a-f]{64}$`)
+	dnsLabel      = regexp.MustCompile(`^[a-z0-9]([-a-z0-9]*[a-z0-9])?$`)
+	dnsSubdomain  = regexp.MustCompile(`^[a-z0-9]([-a-z0-9.]*[a-z0-9])?$`)
 )
 
 func isDNSLabel(s string) bool     { return len(s) <= 63 && dnsLabel.MatchString(s) }

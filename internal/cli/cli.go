@@ -59,24 +59,27 @@ the operations users depend on and reports which ones fail, and why.`,
 		SilenceUsage:  true,
 		SilenceErrors: true,
 	}
-	root.AddCommand(newRun(stdout, stderr), newInit(stdout), newCompare(stdout), newValidate(stdout), newCleanup(stdout), newVersion(stdout))
+	root.AddCommand(newRun(stdout, stderr), newInit(stdout), newCompare(stdout), newVerifyReport(stdout), newValidate(stdout), newCleanup(stdout), newVersion(stdout))
 	return root
 }
 
 // autoFlags describe a drill built from flags instead of a drill file, for
 // `run --chart` and `init`.
 type autoFlags struct {
-	chart, name, namespace, imagesFile string
-	images, values, set                []string
+	chart, name, namespace, imagesFile, ociArchive string
+	archiveDigest                                  string
+	images, values, set                            []string
 }
 
 // autoFlagNames are the flags that only mean something with --chart.
-var autoFlagNames = []string{"images", "image", "name", "namespace", "values", "set"}
+var autoFlagNames = []string{"images", "image", "oci-archive", "name", "namespace", "values", "set"}
 
 func (a *autoFlags) register(cmd *cobra.Command) {
 	f := cmd.Flags()
 	f.StringVar(&a.chart, "chart", "", "the chart to drill: a local chart directory or any reference Helm accepts")
 	f.StringVar(&a.imagesFile, "images", "", "file listing the bundle's images, one per line")
+	registerArchiveDigest(cmd, &a.archiveDigest)
+	f.StringVar(&a.ociArchive, "oci-archive", "", "shipped OCI image-layout tar containing the release images")
 	f.StringArrayVar(&a.images, "image", nil, "an image in the bundle (repeatable)")
 	f.StringVar(&a.name, "name", "", "release name (default: the chart's name)")
 	f.StringVar(&a.namespace, "namespace", "", "release namespace (default: the release name)")
@@ -84,11 +87,25 @@ func (a *autoFlags) register(cmd *cobra.Command) {
 	f.StringArrayVar(&a.set, "set", nil, "a chart value, as key=value (repeatable)")
 }
 
+// An explicitly empty flag (for example, an unset CI variable) is an error.
+func registerArchiveDigest(cmd *cobra.Command, target *string) {
+	cmd.Flags().Func("archive-digest", "expected `SHA256` of the entire OCI archive (sha256: followed by 64 hex digits)", func(value string) error {
+		if value == "" {
+			return errors.New("expected a nonempty OCI archive digest")
+		}
+		if err := spec.ValidateArchiveDigest(value); err != nil {
+			return err
+		}
+		*target = value
+		return nil
+	})
+}
+
 // drill builds the drill the flags describe. Paths are relative to the
 // current directory.
 func (a *autoFlags) drill() (*spec.Drill, error) {
-	if a.imagesFile == "" && len(a.images) == 0 {
-		return nil, errors.New("--chart needs the bundle's images: --images FILE, --image REF, or both")
+	if a.ociArchive == "" && a.imagesFile == "" && len(a.images) == 0 {
+		return nil, errors.New("--chart needs the bundle's images: use --oci-archive TAR or supply --images FILE or --image REF")
 	}
 	var set map[string]string
 	for _, kv := range a.set {
@@ -106,14 +123,16 @@ func (a *autoFlags) drill() (*spec.Drill, error) {
 		return nil, err
 	}
 	d, err := spec.Auto(spec.AutoOptions{
-		Chart:       a.chart,
-		Name:        a.name,
-		Namespace:   a.namespace,
-		ImagesFile:  a.imagesFile,
-		Images:      a.images,
-		ValuesFiles: a.values,
-		Set:         set,
-		Dir:         dir,
+		Chart:         a.chart,
+		Name:          a.name,
+		Namespace:     a.namespace,
+		ImagesFile:    a.imagesFile,
+		OCIArchive:    a.ociArchive,
+		ArchiveDigest: a.archiveDigest,
+		Images:        a.images,
+		ValuesFiles:   a.values,
+		Set:           set,
+		Dir:           dir,
 	})
 	if err != nil {
 		return nil, fmt.Errorf("can't build a drill from the flags: %w", err)
@@ -156,6 +175,7 @@ couldn't run (setup, isolation or verification failed); 3 invalid input.`,
 					}
 				}
 			}
+			o.ArchiveDigest = auto.archiveDigest
 			if code := runner.Run(cmd.Context(), o); code != runner.ExitPassed {
 				return exitError{code}
 			}
@@ -325,13 +345,13 @@ func readReport(path string) (*report.Report, error) {
 }
 
 func newValidate(stdout io.Writer) *cobra.Command {
-	var path string
+	var path, archiveDigest string
 	cmd := &cobra.Command{
 		Use:   "validate",
 		Short: "Check a drill file without running it",
 		Args:  cobra.NoArgs,
-		RunE: func(*cobra.Command, []string) error {
-			d, images, err := runner.Validate(path)
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			d, images, err := runner.Validate(cmd.Context(), path, archiveDigest)
 			if err != nil {
 				return err
 			}
@@ -339,6 +359,7 @@ func newValidate(stdout io.Writer) *cobra.Command {
 			return nil
 		},
 	}
+	registerArchiveDigest(cmd, &archiveDigest)
 	cmd.Flags().StringVarP(&path, "file", "f", "gapdrill.yaml", "drill file")
 	return cmd
 }

@@ -61,6 +61,9 @@ func TestRunRejectsInconsistentFlags(t *testing.T) {
 		want string
 	}{
 		{[]string{"run", "--name", "web"}, "--name needs --chart"},
+		{[]string{"run", "--oci-archive", "site.tar"}, "--oci-archive needs --chart"},
+		{[]string{"run", "--chart", "./web", "--oci-archive", "site.tar", "--images", "refs.txt"}, "ociArchive cannot be combined"},
+		{[]string{"init", "--chart", "./web", "--oci-archive", "site.tar", "--image", "app:1"}, "ociArchive cannot be combined"},
 		{[]string{"run", "--chart", "./web"}, "needs the bundle's images"},
 		{[]string{"run", "--chart", "./web", "--image", "busybox:1", "-f", "x.yaml"}, "not both"},
 		{[]string{"run", "--chart", "./web", "--image", "busybox:1", "--set", "novalue"}, "want key=value"},

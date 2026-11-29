@@ -210,11 +210,74 @@ There's no root needed on the host, and gapdrill never touches your
 kubeconfig or firewall. The full design is in
 [docs/design/0001-architecture.md](docs/design/0001-architecture.md).
 
+## Test a shipped image archive
+
+If your release ships an OCI image-layout tar, pass the same uncompressed tar
+you give customers. Gapdrill stages its image manifests, platforms and layers
+directly in the drill registry. The report records the SHA-256 of the entire
+archive in `bundle.archiveDigest`.
+
+```sh
+gapdrill run --chart ./charts/my-chart --oci-archive site-images.tar
+sha256sum site-images.tar
+```
+
+In a drill file, use `bundle.ociArchive: site-images.tar`. The path is
+relative to the drill. The archive must contain `oci-layout`, `index.json`
+and the referenced blobs. Modern Docker exports with the containerd image
+store can produce this format. Each top-level image needs its original
+reference so gapdrill can serve it under the name the chart pulls.
+[Archive format and naming](docs/design/0005-oci-archives.md)
+
+For a release gate, take the expected SHA-256 from the approved release
+metadata. Supply it as `bundle.archiveDigest` in the drill, or pass it to CI
+in the form `sha256:<64 lowercase hex digits>`.
+
+```sh
+gapdrill run -f delivery-drill.yaml --archive-digest "${RELEASE_ARCHIVE_DIGEST:?}"
+```
+
+A mismatch prints the expected and observed digests and exits 3 before
+cluster setup. `gapdrill validate` accepts the same flag.
+
+## Gate a release on a saved report
+
+A chart with no Helm test hooks can pass a drill with its test step skipped.
+If an offline rollout depends on that step, require it explicitly in the
+release job. Use a report produced by your trusted CI workflow.
+
+```sh
+gapdrill verify-report gapdrill-report/report.json \
+  --require-operation install --require-operation chart-tests \
+  --archive-digest "${RELEASE_ARCHIVE_DIGEST:?}"
+```
+
+The gate checks that the probe was reachable before isolation and unreachable
+afterward, that at least one operation ran, and that every operation that ran
+passed. Each required name must appear and pass every time it appears. Use the
+exact name from the report for a CronJob, such as `cronjobs/backup`. Warnings
+on a passed operation are allowed.
+
+The optional digest matches the recorded OCI tar against the expected
+SHA-256 from your release metadata. Omit it for image-list drills or older
+reports. The command reads JSON locally and needs neither Docker nor Helm.
+It evaluates the report's contents. Its authenticity comes from the workflow
+that produced and delivered it.
+
+| Exit | Meaning |
+|---|---|
+| 0 | The report meets the offline release requirements. |
+| 1 | A required operation or archive check failed, an operation failed, or all operations were skipped. |
+| 2 | The drill errored, ran in learn mode, or lacked verified isolation. |
+| 3 | The input or report is invalid. |
+
 ## Drill file reference
 
 | Field | Meaning |
 |---|---|
 | `metadata.name` | Name of the drill (a lowercase DNS label). |
+| `bundle.ociArchive` | Shipped OCI image-layout tar, relative to the drill. Use this as the sole image source. |
+| `bundle.archiveDigest` | Optional SHA-256 pin for the complete tar supplied by `ociArchive`. |
 | `bundle.imagesFile` | File with one image reference per line; `#` starts a comment. Relative to the drill file. |
 | `bundle.images` | More image references, added to the file's. |
 | `cluster.nodeImage` | Override the kind node image (and so the Kubernetes version). |

@@ -35,8 +35,12 @@ that aren't scheduled yet are in [docs/ideas.md](docs/ideas.md).
 
 ## v0.3: real bundles, Helm revisions and operators
 
-- Bundle inputs: OCI layout or tarball, Zarf package, Hauler store.
+- Drill the shipped OCI image-layout tar and optionally pin its SHA-256
+  ([archive input](docs/design/0005-oci-archives.md)).
+- Future bundle inputs include Zarf packages and Hauler stores.
 - Operator workflows: apply manifests and wait for conditions.
+- Check a saved report against the release's required operations, isolation
+  evidence and optional archive SHA-256 with `gapdrill verify-report`.
 
 ## v0.4: faster feedback
 

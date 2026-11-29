@@ -1,0 +1,76 @@
+// Copyright The gapdrill Authors
+// SPDX-License-Identifier: Apache-2.0
+
+package cli
+
+import (
+	"errors"
+	"fmt"
+	"io"
+	"strings"
+
+	"github.com/spf13/cobra"
+
+	"github.com/gapdrill/gapdrill/internal/report"
+	"github.com/gapdrill/gapdrill/internal/runner"
+	"github.com/gapdrill/gapdrill/internal/spec"
+)
+
+func newVerifyReport(stdout io.Writer) *cobra.Command {
+	var required []string
+	var archiveDigest string
+	cmd := &cobra.Command{
+		Use:   "verify-report REPORT",
+		Short: "Check whether a saved report meets an offline release gate",
+		Long: `Check a report from a trusted drill job. Require a successful strict run,
+a probe that was reachable before isolation and unreachable afterward, and at
+least one operation that ran. Use --require-operation repeatedly for specific
+release paths and --archive-digest to check the delivery recorded in the report.
+
+Exit codes: 0 the gate passed, 1 a release requirement failed, 2 the report
+cannot establish a strict offline run, 3 invalid report or command input.`,
+		Example: "  gapdrill verify-report report.json --require-operation install --require-operation chart-tests",
+		Args:    cobra.ExactArgs(1),
+		RunE: func(_ *cobra.Command, args []string) error {
+			for _, name := range required {
+				if strings.TrimSpace(name) == "" {
+					return errors.New("--require-operation needs a nonempty operation name")
+				}
+			}
+			r, err := readReport(args[0])
+			if err != nil {
+				return err
+			}
+			if value := r.Bundle.ArchiveDigest; value != "" {
+				if err := spec.ValidateArchiveDigest(value); err != nil {
+					return fmt.Errorf("%s: invalid bundle.archiveDigest: %w", args[0], err)
+				}
+			}
+			if r.Verdict != report.Errored {
+				if strings.TrimSpace(r.Drill) == "" {
+					return fmt.Errorf("%s: report has no drill name", args[0])
+				}
+				if err := r.CheckOperationIdentities(); err != nil {
+					return fmt.Errorf("%s: %w", args[0], err)
+				}
+			}
+			failures, err := r.VerifyOffline(required, archiveDigest)
+			if err != nil {
+				fmt.Fprintf(stdout, "Offline evidence is incomplete: %v\n", err)
+				return exitError{runner.ExitError}
+			}
+			if len(failures) > 0 {
+				fmt.Fprintln(stdout, "Offline release gate failed.")
+				for _, failure := range failures {
+					fmt.Fprintln(stdout, "-", failure)
+				}
+				return exitError{runner.ExitFailed}
+			}
+			fmt.Fprintf(stdout, "Offline release gate passed for %q. Operations exercised: %d.\n", r.Drill, r.RanCount())
+			return nil
+		},
+	}
+	cmd.Flags().StringArrayVar(&required, "require-operation", nil, "exact report operation name that must pass (repeatable)")
+	registerArchiveDigest(cmd, &archiveDigest)
+	return cmd
+}

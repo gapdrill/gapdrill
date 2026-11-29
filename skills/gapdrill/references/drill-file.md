@@ -52,8 +52,10 @@ operations:
 | `kind` | yes | `Drill` |
 | `metadata.name` | yes | The drill's name: a lowercase DNS label (`a-z`, `0-9` and `-`, at most 63 characters). |
 | `cluster.nodeImage` | no | The kind node image, and so the Kubernetes version. The default is the image of the kind version gapdrill is built with. |
-| `bundle.imagesFile` | this, `bundle.images` or both | The image list file, relative to the drill file (format below). |
-| `bundle.images` | this, `bundle.imagesFile` or both | More image references, added after the file's. Duplicates are dropped. |
+| `bundle.imagesFile` | one image source | The image list file, relative to the drill file (format below). |
+| `bundle.images` | one image source | More image references, added after the file's. Duplicates are dropped. |
+| `bundle.ociArchive` | one image source | Uncompressed OCI image-layout tar, relative to the drill. Use it as the sole image source. |
+| `bundle.archiveDigest` | no | Expected SHA-256 of the complete OCI tar, including its headers and padding. |
 | `release.chart` | yes | A local chart directory, relative to the drill file, or any reference Helm accepts. |
 | `release.name` | yes | A lowercase DNS label of at most 53 characters. |
 | `release.namespace` | no | Defaults to `release.name`. Created if it doesn't exist. |
@@ -114,6 +116,11 @@ More on `exec`:
   bounds the whole drill.
 
 ## Image list format
+
+For an archive-backed delivery, use `gapdrill run --help` to check that the
+installed binary supports `--oci-archive`. You can run `gapdrill validate
+-f delivery.yaml --archive-digest "${RELEASE_ARCHIVE_DIGEST:?}"` to check
+the archive's bytes and referenced blobs before starting Docker.
 
 ```text
 # The images the offline bundle ships. '#' starts a comment, anywhere on a line.

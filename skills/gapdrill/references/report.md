@@ -21,6 +21,7 @@ Check `gapdrill compare --help` for availability in the installed CLI.
 | `error` | Why the drill couldn't run, when `verdict` is `error` |
 | `environment` | `nodeImage`, `platform` (`linux/<arch>`), `helm` |
 | `bundle.images` | The bundle's images, as canonical references |
+| `bundle.archiveDigest` | SHA-256 of the entire staged OCI image-layout tar, when one was used. |
 | `bundle.notPulled` | Bundle images no node pulled during the drill. Left out when the drill couldn't run or no operation ran. |
 | `isolation` | `verified`, `probeURL`, `reachableBefore`, `rejectedPackets`, `warnings`, and `learn` (true in a learn run) |
 | `operations[]` | One entry per operation that ran or was skipped (fields below) |

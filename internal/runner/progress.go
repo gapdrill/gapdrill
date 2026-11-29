@@ -87,14 +87,8 @@ func (p *progress) kept(name, kubeconfig string) {
 func (p *progress) summary(w io.Writer, r *report.Report, paths []string) {
 	var b strings.Builder
 	b.WriteString("\n")
-	switch r.Verdict {
-	case report.Passed:
-		fmt.Fprintf(&b, "✓ Passed: every operation worked offline.\n")
-	case report.Failed:
-		fmt.Fprintf(&b, "✗ Failed: %d of %d operations failed offline.\n", r.FailedCount(), r.RanCount())
-	default:
-		fmt.Fprintf(&b, "⚠ The drill couldn't run: %s\n", r.Error)
-	}
+	label, detail := r.Outcome()
+	fmt.Fprintf(&b, "%s: %s\n", label, detail)
 	width := 0
 	for _, op := range r.Operations {
 		width = max(width, len(op.Name))

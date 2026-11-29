@@ -11,6 +11,10 @@ release configuration fails before it reaches a tag.
 
 1. Check that `main` is green. The release notes are generated from the pull
    requests merged since the last release, so their titles should read well.
+   To write the notes ahead of time, save a GitHub release draft with both
+   its title and tag set to the version, for example `v0.2.0`. GoReleaser
+   finds the draft by its title, uploads the signed release files to it and
+   publishes it. Without a matching draft it creates the release itself.
 2. Tag and push:
 
    ```sh
@@ -22,6 +26,14 @@ release configuration fails before it reaches a tag.
    A tag like `v0.2.0-rc.1` is published as a pre-release.
 3. Watch the [release workflow](https://github.com/gapdrill/gapdrill/actions/workflows/release.yml).
    Both jobs, `release` and `verify`, must pass.
+
+## List the Action in GitHub Marketplace
+
+After `verify` passes, open the **published release** for that tag and click
+the pencil to edit it. Select **Publish this Action to the GitHub Marketplace**,
+choose **Testing** as the primary category, then click **Update release**.
+Check that the public listing shows the intended version.
+[GitHub's publishing guide](https://docs.github.com/en/actions/how-tos/create-and-publish-actions/publish-in-github-marketplace)
 
 ## What a release contains
 

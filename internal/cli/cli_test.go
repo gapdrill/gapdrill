@@ -154,3 +154,55 @@ func TestCompareRequiresCompletedOperationResults(t *testing.T) {
 		})
 	}
 }
+
+func TestCompareOperationFailures(t *testing.T) {
+	t.Chdir(t.TempDir())
+	op := func(name, kind string, status report.Status) report.Operation {
+		return report.Operation{Name: name, Type: kind, Status: status}
+	}
+	base := &report.Report{Drill: "backup", Verdict: report.Failed, Operations: []report.Operation{
+		op("install", "helmInstall", report.StatusPassed),
+		op("backup", "exec", report.StatusPassed),
+		op("restore", "exec", report.StatusSkipped),
+		op("known", "exec", report.StatusFailed),
+		op("migrate", "exec", report.StatusFailed),
+	}}
+	head := &report.Report{Drill: "backup", Verdict: report.Failed, Operations: []report.Operation{
+		op("known", "exec", report.StatusFailed),
+		op("backup", "exec", report.StatusFailed),
+		op("restore", "exec", report.StatusFailed),
+		op("migrate", "helmUpgrade", report.StatusFailed),
+		op("new step", "exec", report.StatusFailed),
+		op("install", "helmInstall", report.StatusPassed),
+	}}
+	writeReport(t, "base.json", base)
+	writeReport(t, "head.json", head)
+
+	code, out, _ := execute(t, "compare", "--check-operations", "base.json", "head.json")
+	const want = "### Newly failing operations\n\n    backup (exec)\n    restore (exec)\n    migrate (helmUpgrade)\n    new step (exec)\n"
+	if code != runner.ExitFailed || !strings.Contains(out, want) || strings.Contains(out, "✓") || strings.Contains(out, "known (exec)") {
+		t.Fatalf("new failures without findings: exit %d\n%s", code, out)
+	}
+	if code, out, _ := execute(t, "compare", "base.json", "head.json"); code != runner.ExitPassed || strings.Contains(out, "Newly failing") {
+		t.Errorf("default finding comparison: exit %d\n%s", code, out)
+	}
+	if code, out, _ := execute(t, "compare", "--check-operations", "head.json", "head.json"); code != runner.ExitPassed {
+		t.Errorf("unchanged failures: exit %d\n%s", code, out)
+	}
+	head.Operations[1].Findings = []report.Finding{{Kind: report.MissingImage, Image: "registry.example/db:1", Message: "database image missing"}}
+	writeReport(t, "head.json", head)
+	if code, out, _ := execute(t, "compare", "--check-operations", "base.json", "head.json"); code != runner.ExitFailed || !strings.Contains(out, "database image missing") || !strings.Contains(out, want) {
+		t.Errorf("new findings and failed operations: exit %d\n%s", code, out)
+	}
+}
+
+func TestCompareOperationsNeedsIdentifiableSteps(t *testing.T) {
+	t.Chdir(t.TempDir())
+	for _, op := range []report.Operation{{Type: "exec", Status: report.StatusPassed}, {Name: "backup", Status: report.StatusPassed}} {
+		writeReport(t, "report.json", &report.Report{Verdict: report.Passed, Operations: []report.Operation{op}})
+		code, out, errOut := execute(t, "compare", "--check-operations", "report.json", "report.json")
+		if code != runner.ExitUsage || out != "" || !strings.Contains(errOut, "operations[0] needs a name and type") {
+			t.Errorf("unidentifiable operation: exit %d, stdout %q, stderr %q", code, out, errOut)
+		}
+	}
+}

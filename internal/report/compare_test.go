@@ -78,7 +78,7 @@ func TestCompare(t *testing.T) {
 	})
 	head := Build(in)
 
-	c := Compare(base, head)
+	c := Compare(base, head, false)
 	if len(c.New) != 1 || c.New[0].Host != "telemetry.example.com" {
 		t.Errorf("New = %+v", c.New)
 	}
@@ -101,7 +101,19 @@ func TestCompare(t *testing.T) {
 		}
 	}
 
-	if c := Compare(base, base); len(c.New) != 0 || len(c.Fixed) != 0 || !strings.Contains(c.Markdown("demo"), "**✓ No new offline problems**") {
+	if c := Compare(base, base, false); len(c.New) != 0 || len(c.Fixed) != 0 || !strings.Contains(c.Markdown("demo"), "**✓ No new offline problems**") {
 		t.Errorf("a run compared with itself: %+v", c)
+	}
+}
+
+func TestCompareCountsEachFailureOnce(t *testing.T) {
+	failed := Operation{Name: "nightly/backup", Type: "runCronJob", Status: StatusFailed}
+	base := &Report{Operations: []Operation{failed}}
+	head := &Report{Operations: []Operation{failed, failed}}
+	if got := Compare(base, head, true).NewlyFailed; len(got) != 1 || got[0].Name != failed.Name {
+		t.Errorf("want one additional failure for the same expanded name, got %+v", got)
+	}
+	if got := Compare(head, base, true).NewlyFailed; len(got) != 0 {
+		t.Errorf("one of two failures recovered, got %+v", got)
 	}
 }

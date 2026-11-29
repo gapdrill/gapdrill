@@ -239,7 +239,8 @@ to add the operations your users depend on.`,
 }
 
 func newCompare(stdout io.Writer) *cobra.Command {
-	return &cobra.Command{
+	var checkOperations bool
+	cmd := &cobra.Command{
 		Use:   "compare BASE HEAD",
 		Short: "List the findings that are new or fixed since another run",
 		Long: `Compare the report.json files of two runs of a drill, and print the findings
@@ -247,8 +248,11 @@ that are new in HEAD or fixed since BASE, as Markdown for a pull request
 comment. Findings match by their id, which depends on what they're about and
 the workload behind them, not on pod names or times.
 
-Exit codes: 0 nothing new; 1 new findings; 2 one of the drills couldn't run,
-so there's nothing to compare; 3 invalid input.`,
+With --check-operations, also list operations that newly failed in HEAD.
+Operations match by name and type, including when a failure has no findings.
+
+Exit codes are 0 for no regressions under the selected checks, 1 for a
+regression, 2 when a drill couldn't run and 3 for invalid input.`,
 		Example: "  gapdrill compare main-report/report.json gapdrill-report/report.json",
 		Args:    cobra.ExactArgs(2),
 		RunE: func(_ *cobra.Command, args []string) error {
@@ -265,15 +269,22 @@ so there's nothing to compare; 3 invalid input.`,
 					fmt.Fprintf(stdout, "The drill in %s couldn't run, so there's nothing to compare: %s\n", args[i], r.Error)
 					return exitError{runner.ExitError}
 				}
+				if checkOperations {
+					if err := r.CheckOperationIdentities(); err != nil {
+						return fmt.Errorf("%s: %w", args[i], err)
+					}
+				}
 			}
-			c := report.Compare(base, head)
+			c := report.Compare(base, head, checkOperations)
 			fmt.Fprint(stdout, c.Markdown(head.Drill))
-			if len(c.New) > 0 {
+			if len(c.New) > 0 || len(c.NewlyFailed) > 0 {
 				return exitError{runner.ExitFailed}
 			}
 			return nil
 		},
 	}
+	cmd.Flags().BoolVar(&checkOperations, "check-operations", false, "also fail for newly failing operations, matched by name and type")
+	return cmd
 }
 
 // readReport checks that the report describes a run before using it as

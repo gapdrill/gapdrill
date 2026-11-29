@@ -35,6 +35,8 @@ that aren't scheduled yet are in [docs/ideas.md](docs/ideas.md).
 
 ## v0.3: real bundles and operators
 
+- Exercise upgrades and recovery against one site inventory using native
+  Helm operations ([revision design](docs/design/0004-helm-revisions.md)).
 - Bundle inputs: OCI layout or tarball, Zarf package, Hauler store.
 - Operator workflows: apply manifests and wait for conditions.
 

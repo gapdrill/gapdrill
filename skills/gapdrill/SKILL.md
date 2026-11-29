@@ -127,7 +127,7 @@ Progress goes to stderr. The verdict and one line per operation go to
 stdout:
 
 ```text
-✗ Failed: 2 of 3 operations failed offline.
+✗ Failed: 2 of 3 operations failed.
   install            Job demo-post-install (Helm post-install hook) looked up pypi.org, which doesn't resolve offline.
   scheduled-cleanup  CronJob demo-cleanup needs docker.io/library/busybox:1.37.0, which isn't in the bundle.
   chart-tests        passed

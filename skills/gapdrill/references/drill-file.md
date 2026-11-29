@@ -71,6 +71,8 @@ for example a pod a controller starts after the step returns.
 | Type | What it does | Fields (defaults) |
 |---|---|---|
 | `helmInstall` | Runs `helm upgrade --install --create-namespace --wait`. | `timeout` (`5m`) |
+| `helmUpgrade` | Upgrades the installed release to a candidate chart. | `chart` (required), `valuesFiles`, `set`, `timeout` (`5m`) |
+| `helmRollback` | Restores the installed release to the chosen Helm revision. | `revision` (positive integer), `timeout` (`5m`) |
 | `helmTest` | Runs `helm test --logs`. It needs a `helmInstall` earlier in the drill. | `timeout` (`3m`); `ifPresent: true` skips the operation when the chart has no test hooks |
 | `runCronJob` | Creates a Job from the CronJob's template, as `kubectl create job --from=cronjob/NAME` does, then waits for it. | `name` (required), `namespace` (the release namespace), `timeout` (`3m`) |
 | `runCronJobs` | Runs every CronJob in the cluster when the operation starts, including ones the release created at runtime. | `timeout` per CronJob (`3m`) |
@@ -96,6 +98,10 @@ More on `exec`:
   command wait, for example with `kubectl wait --for=condition=Ready ...`.
 
 ## Rules worth knowing
+
+- Use a CLI build with native Helm revision support for `helmUpgrade` and
+  `helmRollback`. Both follow `helmInstall`. Test the restored workload with
+  a subsequent operation. An earlier failed upgrade still fails the drill.
 
 - Decoding is strict: an unknown field is an error, so typos fail loudly.
 - Durations are strings such as `"90s"`, `"5m"` or `"1h"`, and must be

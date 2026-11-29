@@ -210,6 +210,8 @@ kubeconfig or firewall. The full design is in
 | `release.name`, `release.namespace` | Release name; the namespace defaults to the release name. |
 | `release.valuesFiles`, `release.set` | Values for the release, as with `helm --values` and `--set`. |
 | `operations[].helmInstall` | Install the release and wait (`timeout`, default `5m`). |
+| `operations[].helmUpgrade` | Upgrade the installed release to `chart`. Optionally set a chart `version`, ordered `valuesFiles`, `set`, and `timeout` (default `5m`). Paths are relative to the drill file. |
+| `operations[].helmRollback` | Restore the installed release to a positive Helm `revision` in the same namespace and wait (`timeout`, default `5m`). |
 | `operations[].helmTest` | Run the chart's test hooks (`timeout`, default `3m`). With `ifPresent: true`, the operation is skipped when the chart has no tests. |
 | `operations[].runCronJob` | Start a Job from a CronJob, like `kubectl create job --from=cronjob/…`, and wait for it (`name`, `namespace`, `timeout`). |
 | `operations[].runCronJobs` | Run every CronJob in the cluster once, outside Kubernetes' own namespaces, including CronJobs created at runtime. Each is reported as `<operation>/<CronJob>` (`timeout` per CronJob, default `3m`). |
@@ -221,6 +223,12 @@ Unknown fields are errors, so typos fail loudly. Check a file with
 install, a chart's tests or a CronJob's Job stops 20 seconds after one of its
 pods can't pull an image, rather than at its timeout. [Design doc 0002](docs/design/0002-zero-config-drills.md)
 covers drills without a drill file.
+
+The [upgrade drill](examples/demo/gapdrill-upgrade.yaml) installs a working
+release, attempts an upgrade whose web image is missing, rolls back to
+revision 1, and tests the restored service. A second upgrade uses a shipped
+image and passes. Every step uses the same site bundle. The native operations
+are available in source builds after v0.2.0. [Upgrade and rollback semantics](docs/design/0004-helm-revisions.md)
 
 ## Exit codes
 

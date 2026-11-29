@@ -75,6 +75,47 @@ func TestParseRejectsUnknownFields(t *testing.T) {
 	}
 }
 
+func TestHelmRevisionOperations(t *testing.T) {
+	doc := validDrill + `
+  - name: upgrade
+    helmUpgrade:
+      chart: oci://registry.example/charts/demo
+      version: 2.0.0
+      valuesFiles: [candidate.yaml]
+      set: {replicas: 2}
+      timeout: 90s
+  - name: restore
+    helmRollback: {revision: 1}
+`
+	d, err := Parse([]byte(doc))
+	if err != nil {
+		t.Fatal(err)
+	}
+	up, back := d.Operations[4], d.Operations[5]
+	if up.Type() != TypeHelmUpgrade || up.Timeout() != 90*time.Second || up.HelmUpgrade.Set["replicas"] != "2" ||
+		up.HelmUpgrade.Version != "2.0.0" || len(up.HelmUpgrade.ValuesFiles) != 1 {
+		t.Fatalf("upgrade: %+v", up)
+	}
+	if back.Type() != TypeHelmRollback || back.Timeout() != 5*time.Minute || back.HelmRollback.Revision != 1 {
+		t.Fatalf("rollback: %+v", back)
+	}
+	for _, tt := range []struct{ from, to, want string }{
+		{"helmInstall:", "helmUpgrade:", "needs a helmInstall"},
+		{"helmInstall:", "helmRollback:", "needs a helmInstall"},
+		{"chart: oci://registry.example/charts/demo", "chart: ' '", "helmUpgrade.chart"},
+		{"revision: 1", "revision: 0", "helmRollback.revision"},
+		{"revision: 1", "revision: -1", "helmRollback.revision"},
+		{"{revision: 1}", "{}", "helmRollback.revision"},
+		{"helmRollback: {revision: 1}", "helmRollback: {revision: 1}\n    helmTest: {}", "set only one"},
+		{"version: 2.0.0", "chartVersion: 2.0.0", "chartVersion"},
+	} {
+		_, err := Parse([]byte(strings.Replace(doc, tt.from, tt.to, 1)))
+		if err == nil || !strings.Contains(err.Error(), tt.want) {
+			t.Errorf("replace %q with %q: want %q, got %v", tt.from, tt.to, tt.want, err)
+		}
+	}
+}
+
 func TestValidateReportsEveryProblem(t *testing.T) {
 	bad := `
 apiVersion: gapdrill/v1

@@ -122,6 +122,10 @@ offline, with each version's own bundle.
 
 **Effort.** M.
 
+**Status.** Native `helmUpgrade` and `helmRollback` steps exercise both
+revisions against the same site inventory. Separate per-revision bundles
+remain open. [Helm revision design](design/0004-helm-revisions.md)
+
 ## 6. Restricted networks: proxies and allow-lists
 
 **Problem.** Many disconnected sites aren't fully air-gapped: traffic goes

@@ -1,0 +1,29 @@
+# The installed release works with the shipped images. The first upgrade
+# switches its web server to a version missing from the site bundle.
+apiVersion: gapdrill/v1alpha1
+kind: Drill
+metadata:
+  name: demo-upgrade
+bundle:
+  imagesFile: images.txt
+release:
+  name: demo
+  chart: ./chart
+  valuesFiles: [values-fixed.yaml]
+operations:
+  - name: install
+    helmInstall: {}
+  - name: upgrade-missing-image
+    helmUpgrade:
+      chart: ./chart
+      set: {image: docker.io/library/busybox:1.37.0}
+      timeout: 1m
+  - name: restore-working-release
+    helmRollback: {revision: 1}
+  - name: check-restored-service
+    helmTest: {}
+  - name: upgrade-shipped-image
+    helmUpgrade:
+      chart: ./chart
+      valuesFiles: [values-fixed.yaml]
+      set: {image: docker.io/library/busybox:1.36.1}

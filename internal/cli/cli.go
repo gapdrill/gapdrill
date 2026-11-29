@@ -256,11 +256,11 @@ regression, 2 when a drill couldn't run and 3 for invalid input.`,
 		Example: "  gapdrill compare main-report/report.json gapdrill-report/report.json",
 		Args:    cobra.ExactArgs(2),
 		RunE: func(_ *cobra.Command, args []string) error {
-			base, err := readReport(args[0], checkOperations)
+			base, err := readReport(args[0])
 			if err != nil {
 				return err
 			}
-			head, err := readReport(args[1], checkOperations)
+			head, err := readReport(args[1])
 			if err != nil {
 				return err
 			}
@@ -268,6 +268,11 @@ regression, 2 when a drill couldn't run and 3 for invalid input.`,
 				if r.Verdict == report.Errored {
 					fmt.Fprintf(stdout, "The drill in %s couldn't run, so there's nothing to compare: %s\n", args[i], r.Error)
 					return exitError{runner.ExitError}
+				}
+				if checkOperations {
+					if err := r.CheckOperationIdentities(); err != nil {
+						return fmt.Errorf("%s: %w", args[i], err)
+					}
 				}
 			}
 			c := report.Compare(base, head, checkOperations)
@@ -284,7 +289,7 @@ regression, 2 when a drill couldn't run and 3 for invalid input.`,
 
 // readReport checks that the report describes a run before using it as
 // evidence that findings appeared or disappeared.
-func readReport(path string, checkOperations bool) (*report.Report, error) {
+func readReport(path string) (*report.Report, error) {
 	b, err := os.ReadFile(path)
 	if err != nil {
 		return nil, err
@@ -311,9 +316,6 @@ func readReport(path string, checkOperations bool) (*report.Report, error) {
 		case report.StatusPassed, report.StatusFailed, report.StatusSkipped:
 		default:
 			return nil, fmt.Errorf("%s: invalid operations[%d].status %q", path, i, op.Status)
-		}
-		if checkOperations && (op.Name == "" || op.Type == "") {
-			return nil, fmt.Errorf("%s: operations[%d] needs a name and type for --check-operations", path, i)
 		}
 	}
 	if (r.FailedCount() > 0) != (r.Verdict == report.Failed) {

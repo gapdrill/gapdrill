@@ -4,13 +4,58 @@
 package ops
 
 import (
+	"os"
+	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
 
 	batchv1 "k8s.io/api/batch/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+
+	"github.com/gapdrill/gapdrill/internal/spec"
 )
+
+func TestRunHelmRevisionOperations(t *testing.T) {
+	dir := t.TempDir()
+	helm := filepath.Join(dir, "helm")
+	if err := os.WriteFile(helm, []byte("#!/bin/sh\npwd\nprintf '%s\\n' \"$@\"\n"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	env := Env{
+		HelmBin: helm, Dir: dir, Release: "ledger", Namespace: "offline", Kubeconfig: "/tmp/drill config",
+		ChartRef: "installed", ValuesFiles: []string{"old.yaml"}, Set: map[string]string{"old": "value"},
+	}
+	timeout := spec.Duration(90 * time.Second)
+	for _, tc := range []struct {
+		name   string
+		op     spec.Operation
+		want   []string
+		target string
+	}{
+		{"candidate values", spec.Operation{HelmUpgrade: &spec.HelmUpgradeOp{
+			Chart: "./candidate chart", Version: "2.0.1", ValuesFiles: []string{"one.yaml", "two files.yaml"},
+			Set: map[string]string{"z": "3", "a": "2"}, Timeout: &timeout,
+		}}, []string{"upgrade", "--version", "2.0.1", "--values", "one.yaml", "--values", "two files.yaml", "--set", "a=2", "--set", "z=3"}, "./candidate chart"},
+		{"remote chart", spec.Operation{HelmUpgrade: &spec.HelmUpgradeOp{Chart: "oci://registry.example/chart"}}, []string{"upgrade"}, "oci://registry.example/chart"},
+		{"chart resembling a flag", spec.Operation{HelmUpgrade: &spec.HelmUpgradeOp{Chart: "--help"}}, []string{"upgrade"}, "--help"},
+		{"explicit revision", spec.Operation{HelmRollback: &spec.HelmRollbackOp{Revision: 3}}, []string{"rollback"}, "3"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			r := Run(t.Context(), env, tc.op)
+			if r.Err != nil {
+				t.Fatal(r.Err)
+			}
+			want := append([]string{dir}, tc.want...)
+			want = append(want, "--namespace", "offline", "--kubeconfig", env.Kubeconfig, "--wait", "--timeout", tc.op.Timeout().String())
+			want = append(want, "--", "ledger", tc.target)
+			if got := strings.Split(strings.TrimSpace(r.Output), "\n"); !slices.Equal(got, want) {
+				t.Errorf("got %q, want %q", got, want)
+			}
+		})
+	}
+}
 
 func TestHelmInstallArgsAreDeterministic(t *testing.T) {
 	env := Env{

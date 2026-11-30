@@ -33,7 +33,7 @@ that aren't scheduled yet are in [docs/ideas.md](docs/ideas.md).
 - A probe pod, to verify pod egress directly as well as by rule presence.
 - Blocked connections attributed to the pods that made them.
 
-## v0.3: real bundles and operators
+## v0.3: real bundles, Helm revisions and operators
 
 - Drill the shipped OCI image-layout tar and optionally pin its SHA-256
   ([archive input](docs/design/0005-oci-archives.md)).

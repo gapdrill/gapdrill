@@ -6,6 +6,11 @@ Read this when you need to parse `report.json`, `egress.cdx.json` or
 
 ## report.json
 
+For CI that also checks operation regressions, run `gapdrill compare
+--check-operations BASE HEAD`. A newly failing operation exits 1 even when
+it has no finding. An existing failure matches by operation name and type.
+Check `gapdrill compare --help` for availability in the installed CLI.
+
 | Field | Meaning |
 |---|---|
 | `schemaVersion` | `gapdrill/report/v1alpha1` |

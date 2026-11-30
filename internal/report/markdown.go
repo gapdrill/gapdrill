@@ -16,7 +16,8 @@ func (r *Report) Markdown() string {
 	p := func(format string, args ...any) { fmt.Fprintf(&b, format, args...) }
 
 	p("# gapdrill: %s\n\n", r.Drill)
-	p("%s\n\n", r.headline())
+	label, detail := r.Outcome()
+	p("**%s:** %s\n\n", label, detail)
 	p("gapdrill %s · %s · %s", r.GapdrillVersion, r.Environment.NodeImage, r.Environment.Platform)
 	if r.Environment.Helm != "" {
 		p(" · Helm %s", r.Environment.Helm)
@@ -107,25 +108,34 @@ func (r *Report) Markdown() string {
 	return b.String()
 }
 
-func (r *Report) headline() string {
+// Outcome describes what the operations demonstrated for human-facing summaries.
+func (r *Report) Outcome() (label, detail string) {
 	n := r.RanCount()
-	var s string
 	switch r.Verdict {
 	case Passed:
-		if n == 1 {
-			s = "**✓ Passed:** the operation passed."
-		} else {
-			s = fmt.Sprintf("**✓ Passed:** all %d operations passed.", n)
+		label = "✓ Passed"
+		switch n {
+		case 0:
+			label, detail = "No operations ran", "Offline behavior was not exercised."
+		case 1:
+			detail = "the operation passed."
+		default:
+			detail = fmt.Sprintf("all %d operations passed.", n)
 		}
 	case Failed:
-		s = fmt.Sprintf("**✗ Failed:** %d of %d operation%s failed.", r.FailedCount(), n, plural(n))
+		label = "✗ Failed"
+		detail = fmt.Sprintf("%d of %d operation%s failed.", r.FailedCount(), n, plural(n))
 	default:
-		return "**⚠ The drill couldn't run:** " + r.Error
+		return "⚠ The drill couldn't run", r.Error
+	}
+	if r.Isolation.Learn {
+		label = "Learn run · " + label
+		detail += " Nodes could pull images from upstream registries."
 	}
 	if skipped := len(r.Operations) - n; skipped > 0 {
-		s += fmt.Sprintf(" %d skipped.", skipped)
+		detail += fmt.Sprintf(" %d skipped.", skipped)
 	}
-	return s
+	return label, detail
 }
 
 // writeFindings lists the evidence compactly: what, who, where. The full

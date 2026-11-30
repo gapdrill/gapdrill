@@ -81,15 +81,24 @@ func TestHasTestHook(t *testing.T) {
 	}{
 		{"test hook", "metadata:\n  annotations:\n    helm.sh/hook: test\n", true},
 		{"quoted", "metadata:\n  annotations:\n    \"helm.sh/hook\": \"test\"\n", true},
-		{"helm 2 name", "    helm.sh/hook: test-success\n", true},
-		{"one of several", "    helm.sh/hook: pre-install,test\n", true},
-		{"install hook only", "    helm.sh/hook: post-install\n    helm.sh/hook-weight: \"-5\"\n", false},
-		{"weight mentions test", "    helm.sh/hook: post-install\n    helm.sh/hook-delete-policy: test\n", false},
+		{"helm 2 name", "metadata:\n  annotations:\n    helm.sh/hook: test-success\n", true},
+		{"one of several", "metadata:\n  annotations:\n    helm.sh/hook: pre-install,test\n", true},
+		{"install hook only", "metadata:\n  annotations:\n    helm.sh/hook: post-install\n    helm.sh/hook-weight: \"-5\"\n", false},
+		{"weight mentions test", "metadata:\n  annotations:\n    helm.sh/hook: post-install\n    helm.sh/hook-delete-policy: test\n", false},
+		{"inline annotations", "metadata: {annotations: {helm.sh/hook: test}}", true},
+		{"later document", "# Source: example\n---\nmetadata: {}\n---\nmetadata: {annotations: {helm.sh/hook: test}}", true},
+		{"embedded config", "data:\n  example: |\n    helm.sh/hook: test\n", false},
 		{"no hooks", "", false},
 	} {
-		if got := hasTestHook(tt.manifests); got != tt.want {
-			t.Errorf("%s: hasTestHook = %v, want %v", tt.name, got, tt.want)
+		if got, err := hasTestHook(tt.manifests); err != nil || got != tt.want {
+			t.Errorf("%s: hasTestHook = %v, %v; want %v", tt.name, got, err, tt.want)
 		}
+	}
+}
+
+func TestHasTestHookRejectsInvalidYAML(t *testing.T) {
+	if _, err := hasTestHook("metadata: ["); err == nil {
+		t.Fatal("wanted an error for invalid hook output")
 	}
 }
 

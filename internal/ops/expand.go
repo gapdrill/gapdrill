@@ -7,14 +7,15 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"os/exec"
-	"regexp"
 	"sort"
 	"strings"
 	"time"
 
 	batchv1 "k8s.io/api/batch/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/util/yaml"
 
 	"github.com/gapdrill/gapdrill/internal/spec"
 )
@@ -99,23 +100,26 @@ func HasTests(ctx context.Context, env Env) (bool, error) {
 		}
 		return false, fmt.Errorf("list the release's hooks: %w", err)
 	}
-	return hasTestHook(string(out)), nil
+	return hasTestHook(string(out))
 }
 
-// hookAnnotation matches a helm.sh/hook annotation and captures its value. It
-// doesn't match helm.sh/hook-weight or helm.sh/hook-delete-policy.
-var hookAnnotation = regexp.MustCompile(`(?m)^[ \t]*["']?helm\.sh/hook["']?[ \t]*:[ \t]*(.*)$`)
-
-// hasTestHook reports whether rendered hook manifests include a test hook
-// ("test", or Helm 2's "test-success" and "test-failure").
-func hasTestHook(manifests string) bool {
-	for _, m := range hookAnnotation.FindAllStringSubmatch(manifests, -1) {
-		for _, hook := range strings.Split(strings.Trim(strings.TrimSpace(m[1]), `"'`), ",") {
+// hasTestHook reads the object annotations from each rendered Helm hook.
+func hasTestHook(manifests string) (bool, error) {
+	decoder := yaml.NewYAMLOrJSONDecoder(strings.NewReader(manifests), 4096)
+	for {
+		var object metav1.PartialObjectMetadata
+		err := decoder.Decode(&object)
+		if errors.Is(err, io.EOF) {
+			return false, nil
+		}
+		if err != nil {
+			return false, fmt.Errorf("decode Helm hook manifest: %w", err)
+		}
+		for hook := range strings.SplitSeq(object.Annotations["helm.sh/hook"], ",") {
 			switch strings.TrimSpace(hook) {
 			case "test", "test-success", "test-failure":
-				return true
+				return true, nil
 			}
 		}
 	}
-	return false
 }

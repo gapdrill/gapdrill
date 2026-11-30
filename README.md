@@ -271,6 +271,9 @@ that produced and delivered it.
 | 2 | The drill errored, ran in learn mode, or lacked verified isolation. |
 | 3 | The input or report is invalid. |
 
+See how the gate handles live namespace metrics and a missing optional proxy
+in the [kube-state-metrics example](examples/kube-state-metrics/README.md).
+
 ## Drill file reference
 
 | Field | Meaning |

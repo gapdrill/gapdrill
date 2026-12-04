@@ -1,0 +1,81 @@
+// Copyright The gapdrill Authors
+// SPDX-License-Identifier: Apache-2.0
+
+package cli
+
+import (
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/gapdrill/gapdrill/internal/report"
+)
+
+func TestVerifyReport(t *testing.T) {
+	pin := "sha256:" + strings.Repeat("a", 64)
+	other := "sha256:" + strings.Repeat("b", 64)
+	cases := []struct {
+		name   string
+		change func(*report.Report)
+		args   []string
+		code   int
+		want   string
+	}{
+		{name: "strict image-list report", want: "Offline release gate passed"},
+		{name: "tolerated lookup", change: func(r *report.Report) {
+			r.Operations[0].Findings = []report.Finding{{Kind: report.NetworkLookup, Host: "telemetry.example"}}
+		}, want: "gate passed"},
+		{name: "unrequired skip", args: []string{"--require-operation", "install"}, want: "Operations exercised: 2"},
+		{name: "two required operations", args: []string{"--require-operation", "cronjobs/site/backup", "--require-operation", "install"}, want: "gate passed"},
+		{name: "no partial name matching", args: []string{"--require-operation", "cronjobs"}, code: 1, want: `"cronjobs" is missing`},
+		{name: "required skip", args: []string{"--require-operation", "chart-tests"}, code: 1, want: `"chart-tests" was skipped`},
+		{name: "all skipped", change: func(r *report.Report) { r.Operations = r.Operations[2:] }, code: 1, want: "Every operation was skipped"},
+		{name: "named skip and pass", change: func(r *report.Report) {
+			r.Operations[0].Name = "chart-tests"
+		}, args: []string{"--require-operation", "chart-tests"}, code: 1, want: "was skipped"},
+		{name: "failure outside required set", change: func(r *report.Report) {
+			r.Verdict = report.Failed
+			r.Operations[1].Status = report.StatusFailed
+		}, args: []string{"--require-operation", "install"}, code: 1, want: `"cronjobs/site/backup" failed`},
+		{name: "recorded archive matches", change: func(r *report.Report) { r.Bundle.ArchiveDigest = pin }, args: []string{"--archive-digest", pin}, want: "gate passed"},
+		{name: "recorded archive differs", change: func(r *report.Report) { r.Bundle.ArchiveDigest = other }, args: []string{"--archive-digest", pin}, code: 1, want: other},
+		{name: "an older report has no digest", args: []string{"--archive-digest", pin}, code: 1, want: "no archive digest"},
+		{name: "learn run", change: func(r *report.Report) { r.Isolation.Learn = true }, code: 2, want: "learn run"},
+		{name: "no positive control", change: func(r *report.Report) { r.Isolation.ReachableBefore = false }, code: 2, want: "before isolation"},
+		{name: "unverified after isolation", change: func(r *report.Report) { r.Isolation.Verified = false }, code: 2, want: "after isolation"},
+		{name: "no probe", change: func(r *report.Report) { r.Isolation.ProbeURL = "" }, code: 2, want: "no isolation probe URL"},
+		{name: "setup failed", change: func(r *report.Report) {
+			r.Verdict, r.Error, r.Operations = report.Errored, "Docker unavailable", nil
+		}, code: 2, want: "Docker unavailable"},
+		{name: "invalid flag digest", args: []string{"--archive-digest", "sha256:bad"}, code: 3, want: "64 lowercase"},
+		{name: "empty digest variable", args: []string{"--archive-digest", ""}, code: 3, want: "nonempty"},
+		{name: "empty operation variable", args: []string{"--require-operation", ""}, code: 3, want: "nonempty"},
+		{name: "invalid report digest", change: func(r *report.Report) { r.Bundle.ArchiveDigest = "bad" }, code: 3, want: "bundle.archiveDigest"},
+		{name: "invalid verdict", change: func(r *report.Report) { r.Verdict = report.Failed }, code: 3, want: "disagrees"},
+		{name: "missing operation identity", change: func(r *report.Report) { r.Operations[0].Name = "" }, code: 3, want: "operations[0]"},
+		{name: "unnamed drill", change: func(r *report.Report) { r.Drill = "" }, code: 3, want: "drill name"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			r := &report.Report{
+				Drill: "delivery", Verdict: report.Passed,
+				Isolation: report.Isolation{Verified: true, ReachableBefore: true, ProbeURL: "https://probe.example"},
+				Operations: []report.Operation{
+					{Name: "install", Type: "helmInstall", Status: report.StatusPassed},
+					{Name: "cronjobs/site/backup", Type: "runCronJob", Status: report.StatusPassed},
+					{Name: "chart-tests", Type: "helmTest", Status: report.StatusSkipped},
+				},
+			}
+			if tc.change != nil {
+				tc.change(r)
+			}
+			path := filepath.Join(t.TempDir(), "report.json")
+			writeReport(t, path, r)
+			args := append([]string{"verify-report", path}, tc.args...)
+			code, stdout, stderr := execute(t, args...)
+			if code != tc.code || !strings.Contains(stdout+stderr, tc.want) {
+				t.Fatalf("exit %d, stdout %q, stderr %q; want %d and %q", code, stdout, stderr, tc.code, tc.want)
+			}
+		})
+	}
+}

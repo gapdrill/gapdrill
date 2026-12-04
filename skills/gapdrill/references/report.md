@@ -28,6 +28,12 @@ Check `gapdrill compare --help` for availability in the installed CLI.
 | `unattributedFindings[]` | Findings outside every operation's window |
 | `learnedImages[]` | Learn runs only: `{image, inBundle}` for every image the release pulled |
 
+For a release decision, `gapdrill verify-report report.json
+--require-operation chart-tests` checks strict isolation and requires the
+named step to pass. Repeat the flag for each required operation. Include
+`--archive-digest` to match the report to an approved OCI delivery. Check
+`gapdrill verify-report --help` for availability in the installed CLI.
+
 ### Operation fields
 
 | Field | Meaning |

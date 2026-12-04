@@ -59,7 +59,7 @@ the operations users depend on and reports which ones fail, and why.`,
 		SilenceUsage:  true,
 		SilenceErrors: true,
 	}
-	root.AddCommand(newRun(stdout, stderr), newInit(stdout), newCompare(stdout), newValidate(stdout), newCleanup(stdout), newVersion(stdout))
+	root.AddCommand(newRun(stdout, stderr), newInit(stdout), newCompare(stdout), newVerifyReport(stdout), newValidate(stdout), newCleanup(stdout), newVersion(stdout))
 	return root
 }
 
@@ -92,6 +92,9 @@ func registerArchiveDigest(cmd *cobra.Command, target *string) {
 	cmd.Flags().Func("archive-digest", "expected `SHA256` of the entire OCI archive (sha256: followed by 64 hex digits)", func(value string) error {
 		if value == "" {
 			return errors.New("expected a nonempty OCI archive digest")
+		}
+		if err := spec.ValidateArchiveDigest(value); err != nil {
+			return err
 		}
 		*target = value
 		return nil

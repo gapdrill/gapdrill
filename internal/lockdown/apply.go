@@ -62,11 +62,3 @@ func Rejected(ctx context.Context, x Execer, node string) int64 {
 	}
 	return total
 }
-
-// Reachable reports whether node can fetch url, using curl with a short
-// timeout. It is used before isolation (expected true when the host is
-// online) and after (must be false).
-func Reachable(ctx context.Context, x Execer, node, url string) bool {
-	_, err := x.Exec(ctx, node, "curl", "--silent", "--show-error", "--output", "/dev/null", "--max-time", "5", url)
-	return err == nil
-}

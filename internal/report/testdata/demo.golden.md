@@ -50,4 +50,5 @@ Error: `job demo-cleanup-gapdrill-1234 didn't finish within 1m0s`
 - Names outside the cluster got NXDOMAIN from CoreDNS.
 - Every registry, including ones not in the bundle, was served by the bundle registry, with no upstream fallback.
 - Verified: https://1.1.1.1 was reachable from the node before isolation and unreachable after.
+- Verified from the pod network: https://1.1.1.1 was reachable from pod `kube-system/coredns-6f6b679f8f-x2l9q` before isolation and unreachable after.
 - 12 outbound packets were rejected during the drill.

@@ -225,9 +225,11 @@ in the base run can keep failing without blocking the comparison on its own.
 2. **Isolate.** Points containerd at that registry for every registry name,
    with no fallback upstream. Makes CoreDNS answer "no such host" for names
    outside the cluster and log each query. Installs egress rules in every node.
-3. **Verify.** Fetches a probe URL from the node before and after isolation.
-   If the cluster can still reach it, the drill stops: a test that isn't
-   really offline proves nothing.
+3. **Verify.** Fetches a probe URL before and after isolation, from the node
+   and from inside a pod's network namespace, the path workload traffic
+   takes. If either can still reach it, the drill stops: a test that isn't
+   really offline proves nothing. A probe that can't run never counts as a
+   pass. ([design](docs/design/0006-pod-egress-probe.md))
 4. **Drill.** Runs your operations in order, watching pods, DNS queries and
    registry requests.
 5. **Report.** Ties each finding to the operation it happened in and to its
@@ -283,7 +285,7 @@ gapdrill verify-report gapdrill-report/report.json \
 ```
 
 The gate checks that the probe was reachable before isolation and unreachable
-afterward, that at least one operation ran, and that every operation that ran
+afterward, from the node and from the pod network, that at least one operation ran, and that every operation that ran
 passed. Each required name must appear and pass every time it appears. Use the
 exact name from the report for a CronJob, such as `cronjobs/backup`. Warnings
 on a passed operation are allowed.

@@ -84,7 +84,17 @@ type Isolation struct {
 	ProbeURL string `json:"probeURL"`
 	// ReachableBefore is true when the probe URL answered before isolation,
 	// which proves the probe could have succeeded.
-	ReachableBefore bool     `json:"reachableBefore"`
+	ReachableBefore bool `json:"reachableBefore"`
+	// PodVerified is true when the probe URL was unreachable from a pod's
+	// network namespace on every node after isolation: the path workload
+	// traffic takes.
+	PodVerified bool `json:"podVerified"`
+	// PodReachableBefore is true when the probe URL answered from a pod's
+	// network namespace before isolation.
+	PodReachableBefore bool `json:"podReachableBefore"`
+	// ProbePods are the pods (namespace/name) whose networks the probe used
+	// after isolation.
+	ProbePods       []string `json:"probePods,omitempty"`
 	RejectedPackets int64    `json:"rejectedPackets"`
 	Warnings        []string `json:"warnings,omitempty"`
 	// Learn is true for a learn run: the pods were offline, but the nodes

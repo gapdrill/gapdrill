@@ -133,7 +133,18 @@ func (r *run) isolate(ctx context.Context) error {
 	}
 
 	r.iso.ProbeURL = r.o.ProbeURL
-	r.iso.ReachableBefore = lockdown.Reachable(ctx, r.cluster, nodes[0], r.o.ProbeURL)
+	reachable, err := lockdown.Reachable(ctx, r.cluster, nodes[0], r.o.ProbeURL)
+	if err != nil {
+		r.warnIsolation("couldn't probe %s from node %s before isolation: %v", r.o.ProbeURL, nodes[0], err)
+	}
+	r.iso.ReachableBefore = reachable
+	// The same probe from a pod's network proves the pod check below can
+	// succeed, so its failing after isolation means something.
+	before := r.probeFromPods(ctx)
+	for _, problem := range before.problems {
+		r.warnIsolation("couldn't probe %s from a pod before isolation: %s", r.o.ProbeURL, problem)
+	}
+	r.iso.PodReachableBefore = before.complete() && len(before.reached) == len(before.pods)
 	for _, node := range nodes {
 		warnings, err := lockdown.Apply(ctx, r.cluster, node, network)
 		r.iso.Warnings = append(r.iso.Warnings, warnings...)
@@ -203,23 +214,105 @@ func (r *run) offlineDNS(ctx context.Context) error {
 func (r *run) verify(ctx context.Context) error {
 	if r.o.Learn {
 		// The nodes are online on purpose, so containerd can pull what the
-		// bundle lacks. The pods' rules were checked when they were applied.
+		// bundle lacks. Only the pod check below applies.
 		r.iso.Learn = true
 		r.p.detail("learn run: the nodes stay online for image pulls; the pods are cut off")
-		return nil
-	}
-	for _, node := range r.cluster.Nodes() {
-		if lockdown.Reachable(ctx, r.cluster, node, r.o.ProbeURL) {
-			return fmt.Errorf("isolation failed: %s is still reachable from node %s", r.o.ProbeURL, node)
+	} else {
+		for _, node := range r.cluster.Nodes() {
+			reachable, err := lockdown.Reachable(ctx, r.cluster, node, r.o.ProbeURL)
+			if err != nil {
+				return fmt.Errorf("can't verify isolation from node %s: %w", node, err)
+			}
+			if reachable {
+				return fmt.Errorf("isolation failed: %s is still reachable from node %s", r.o.ProbeURL, node)
+			}
+		}
+		r.iso.Verified = true
+		if r.iso.ReachableBefore {
+			r.p.detail("%s was reachable from the node before isolation and isn't now", r.o.ProbeURL)
+		} else {
+			r.p.warnf("%s wasn't reachable before isolation either, so the check proves less than usual (is the host offline?)", r.o.ProbeURL)
 		}
 	}
-	r.iso.Verified = true
-	if r.iso.ReachableBefore {
-		r.p.detail("%s was reachable before isolation and isn't now", r.o.ProbeURL)
-	} else {
-		r.p.warnf("%s wasn't reachable before isolation either, so the check proves less than usual (is the host offline?)", r.o.ProbeURL)
+
+	// Workloads reach the outside through the pod network, not the node's,
+	// so probe from a pod's network namespace too.
+	after := r.probeFromPods(ctx)
+	if len(after.reached) > 0 {
+		return fmt.Errorf("isolation failed: %s is still reachable from the pod network (pod %s)", r.o.ProbeURL, strings.Join(after.reached, ", "))
+	}
+	for _, problem := range after.problems {
+		r.warnIsolation("pod egress wasn't verified: %s", problem)
+	}
+	r.iso.ProbePods = after.pods
+	r.iso.PodVerified = after.complete()
+	switch {
+	case !r.iso.PodVerified:
+	case r.iso.PodReachableBefore:
+		r.p.detail("%s was reachable from pod %s before isolation and isn't now", r.o.ProbeURL, strings.Join(after.pods, ", "))
+	default:
+		r.p.warnf("%s wasn't reachable from a pod before isolation either, so the pod check proves less than usual", r.o.ProbeURL)
 	}
 	return nil
+}
+
+// podNetworkWait bounds the wait for a ready pod on the pod network: kind
+// reports a node ready before CoreDNS runs.
+const podNetworkWait = 90 * time.Second
+
+// podProbes is the outcome of probing from one pod's network on each node.
+type podProbes struct {
+	pods     []string // the pods probed, as namespace/name
+	reached  []string // the pods that connected to the probe URL
+	problems []string // the nodes that couldn't be probed, and why
+}
+
+// complete reports whether every node was probed.
+func (p podProbes) complete() bool { return len(p.problems) == 0 && len(p.pods) > 0 }
+
+// probeFromPods probes the probe URL from a pod's network namespace on every
+// node. The cluster's own pods are used, so this works before the release is
+// installed.
+func (r *run) probeFromPods(ctx context.Context) podProbes {
+	var res podProbes
+	for _, node := range r.cluster.Nodes() {
+		pod, err := r.waitForPodNetwork(ctx, node)
+		if err != nil {
+			res.problems = append(res.problems, fmt.Sprintf("node %s: %v", node, err))
+			continue
+		}
+		reachable, err := lockdown.PodReachable(ctx, r.cluster, node, pod, r.o.ProbeURL)
+		if err != nil {
+			res.problems = append(res.problems, fmt.Sprintf("pod %s on node %s: %v", pod.Pod, node, err))
+			continue
+		}
+		res.pods = append(res.pods, pod.Pod)
+		if reachable {
+			res.reached = append(res.reached, pod.Pod)
+		}
+	}
+	return res
+}
+
+func (r *run) waitForPodNetwork(ctx context.Context, node string) (lockdown.PodNetwork, error) {
+	var pod lockdown.PodNetwork
+	var last error
+	err := wait.PollUntilContextTimeout(ctx, 2*time.Second, podNetworkWait, true, func(ctx context.Context) (bool, error) {
+		pod, last = lockdown.FindPodNetwork(ctx, r.cluster, node)
+		return last == nil, nil
+	})
+	if err != nil && last != nil {
+		return pod, last
+	}
+	return pod, err
+}
+
+// warnIsolation prints a warning and records it in the report's isolation
+// section, where reviewers of the report will see it.
+func (r *run) warnIsolation(format string, args ...any) {
+	msg := fmt.Sprintf(format, args...)
+	r.p.warnf("%s", msg)
+	r.iso.Warnings = append(r.iso.Warnings, msg)
 }
 
 func (r *run) operations(ctx context.Context) error {

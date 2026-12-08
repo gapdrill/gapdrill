@@ -135,7 +135,7 @@ packages are thin and covered by the end-to-end tests.
 
 | Path out of the cluster | How it's closed | How it's verified |
 |---|---|---|
-| Pod → internet | `REJECT` in each node's `FORWARD` chain for anything outside the pod, service and node networks | Rule presence check |
+| Pod → internet | `REJECT` in each node's `FORWARD` chain for anything outside the pod, service and node networks | `curl` from a running pod's network namespace succeeds before isolation and fails after ([0006](0006-pod-egress-probe.md)) |
 | Node process → internet | Same chain, hooked into `OUTPUT` | `curl` from the node succeeds before isolation and fails after |
 | IPv6 | The same rules through `ip6tables`; only loopback and the node network are allowed | Rule presence check |
 | Host services via the Docker gateway (for example, a proxy on the laptop) | New connections to the network gateway are rejected | Rule presence check |
@@ -156,7 +156,9 @@ just deleting the cluster.
   node's resolver, so their lookups aren't logged. Their connections are still
   rejected.
 - Blocked connections are counted per run, not yet attributed to pods.
-- Pod-level egress is checked by rule presence, not yet by a probe pod.
+- Pod-level egress was checked by rule presence until
+  [0006](0006-pod-egress-probe.md) added a probe from a pod's network
+  namespace.
 
 ## Evidence and attribution
 
@@ -245,9 +247,9 @@ knowing about.
 
 - **v0.1:** this design. CLI; Helm install and test, CronJob and exec
   operations; Markdown and JSON reports; demo.
-- **v0.2:** GitHub Action; signed release binaries with SBOMs; probe pod;
-  per-pod attribution of blocked connections.
-- **v0.3:** bundle inputs (OCI layout or tarball, Zarf package, Hauler store);
+- **v0.2:** GitHub Action; signed release binaries with SBOMs.
+- **v0.3:** probe from the pod network; per-pod attribution of blocked
+  connections; bundle inputs (OCI layout or tarball, Zarf package, Hauler store);
   operator workflows (apply manifests, wait for conditions).
 - **v0.4:** static pre-check comparing rendered images with the bundle;
   multi-architecture runs.

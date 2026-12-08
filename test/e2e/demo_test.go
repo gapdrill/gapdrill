@@ -104,6 +104,11 @@ func TestDemoDrillCatchesBothOfflineBugs(t *testing.T) {
 	if !r.Isolation.Verified {
 		t.Error("isolation wasn't verified")
 	}
+	// The probe from a pod's network must connect before isolation and fail
+	// after it: workload traffic takes that path, not the node's.
+	if !r.Isolation.PodReachableBefore || !r.Isolation.PodVerified || len(r.Isolation.ProbePods) == 0 {
+		t.Errorf("pod egress wasn't verified: %+v", r.Isolation)
+	}
 
 	install := operation(t, r, "install")
 	if install.Status != report.StatusFailed || !hasFinding(install, report.NetworkLookup, func(f report.Finding) bool { return f.Host == "pypi.org" }) {
@@ -195,6 +200,11 @@ func TestLearnRunListsEveryImageTheReleasePulled(t *testing.T) {
 	}
 	if !r.Isolation.Learn {
 		t.Error("the report must say this was a learn run")
+	}
+	// The nodes are online in a learn run, but the pods must not be, and the
+	// pod probe proves it.
+	if r.Isolation.Verified || !r.Isolation.PodReachableBefore || !r.Isolation.PodVerified {
+		t.Errorf("a learn run verifies the pods, not the nodes: %+v", r.Isolation)
 	}
 	if cleanup := operation(t, r, "cronjobs/demo-cleanup"); cleanup.Status != report.StatusPassed {
 		t.Errorf("in a learn run the CronJob's image comes from its registry, so the job should pass: %+v", cleanup)

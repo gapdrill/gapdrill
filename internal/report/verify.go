@@ -24,6 +24,10 @@ func (r *Report) VerifyOffline(required []string, archiveDigest string) ([]strin
 		return nil, fmt.Errorf("the probe %s was not reachable before isolation", r.Isolation.ProbeURL)
 	case !r.Isolation.Verified:
 		return nil, fmt.Errorf("the report does not confirm that %s was unreachable after isolation", r.Isolation.ProbeURL)
+	case !r.Isolation.PodReachableBefore:
+		return nil, fmt.Errorf("the probe %s was not reachable from a pod before isolation", r.Isolation.ProbeURL)
+	case !r.Isolation.PodVerified:
+		return nil, fmt.Errorf("the report does not confirm that %s was unreachable from the pod network after isolation", r.Isolation.ProbeURL)
 	}
 
 	var failures []string

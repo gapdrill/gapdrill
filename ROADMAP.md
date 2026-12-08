@@ -42,7 +42,9 @@ that aren't scheduled yet are in [docs/ideas.md](docs/ideas.md).
   ([design](docs/design/0004-helm-revisions.md)).
 - Check a saved report against the release's required operations, isolation
   evidence and optional archive SHA-256 with `gapdrill verify-report`.
-- A probe pod, to verify pod egress directly as well as by rule presence.
+- A probe from a running pod's network namespace verifies pod egress
+  directly, in strict and learn runs
+  ([design](docs/design/0006-pod-egress-probe.md)).
 - Blocked connections attributed to the pods that made them.
 - Future bundle inputs include Zarf packages and Hauler stores.
 - Operator workflows: apply manifests and wait for conditions.

@@ -48,9 +48,12 @@ func demoInput() Input {
 		Drill: "demo", Version: "v0.1.0",
 		Started: t0, Finished: at(120),
 		Environment: Environment{NodeImage: "kindest/node:v1.37.0", Platform: "linux/arm64", Helm: "v3.22.1"},
-		Isolation:   Isolation{Verified: true, ReachableBefore: true, ProbeURL: "https://1.1.1.1", RejectedPackets: 12},
-		Bundle:      []string{"docker.io/library/busybox:1.36.1", "docker.io/library/python:3.12-alpine"},
-		Pulled:      []string{"docker.io/library/busybox:1.36.1", "docker.io/library/python:3.12-alpine"},
+		Isolation: Isolation{
+			Verified: true, ReachableBefore: true, ProbeURL: "https://1.1.1.1", RejectedPackets: 12,
+			PodVerified: true, PodReachableBefore: true, ProbePods: []string{"kube-system/coredns-6f6b679f8f-x2l9q"},
+		},
+		Bundle: []string{"docker.io/library/busybox:1.36.1", "docker.io/library/python:3.12-alpine"},
+		Pulled: []string{"docker.io/library/busybox:1.36.1", "docker.io/library/python:3.12-alpine"},
 		Operations: []OperationRun{
 			{Name: "install", Type: "helmInstall", Start: at(0), End: at(34), Settle: 5 * time.Second,
 				Err:    errors.New("helm failed: INSTALLATION FAILED: failed post-install: 1 error occurred: * job demo-post-install failed: BackoffLimitExceeded"),

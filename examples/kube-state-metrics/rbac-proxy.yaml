@@ -1,0 +1,16 @@
+apiVersion: gapdrill/v1alpha1
+kind: Drill
+metadata:
+  name: kube-state-metrics-rbac-proxy
+bundle:
+  ociArchive: images.tar
+release:
+  name: ksm
+  chart: ./upstream/charts/kube-state-metrics
+  set:
+    fullnameOverride: ksm
+    kubeRBACProxy.enabled: "true"
+operations:
+  - name: install
+    helmInstall:
+      timeout: 3m

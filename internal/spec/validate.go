@@ -9,6 +9,14 @@ import (
 	"strings"
 )
 
+// ValidateArchiveDigest checks the SHA-256 notation used for a shipped archive.
+func ValidateArchiveDigest(value string) error {
+	if !archiveSHA256.MatchString(value) {
+		return errors.New("expected sha256: followed by 64 lowercase hex digits")
+	}
+	return nil
+}
+
 // ExpectedArchiveDigest reconciles a drill's pin with an optional CI pin.
 func (b Bundle) ExpectedArchiveDigest(supplied string) (string, error) {
 	if supplied == "" {
@@ -20,8 +28,8 @@ func (b Bundle) ExpectedArchiveDigest(supplied string) (string, error) {
 	if b.OCIArchive == "" {
 		return "", errors.New("requires bundle.ociArchive")
 	}
-	if !archiveSHA256.MatchString(supplied) {
-		return "", errors.New("expected sha256: followed by 64 lowercase hex digits")
+	if err := ValidateArchiveDigest(supplied); err != nil {
+		return "", err
 	}
 	if b.ArchiveDigest != "" && b.ArchiveDigest != supplied {
 		return "", fmt.Errorf("drill requires %s, supplied %s", b.ArchiveDigest, supplied)

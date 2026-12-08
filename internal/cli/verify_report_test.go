@@ -44,6 +44,11 @@ func TestVerifyReport(t *testing.T) {
 		{name: "no positive control", change: func(r *report.Report) { r.Isolation.ReachableBefore = false }, code: 2, want: "before isolation"},
 		{name: "unverified after isolation", change: func(r *report.Report) { r.Isolation.Verified = false }, code: 2, want: "after isolation"},
 		{name: "no probe", change: func(r *report.Report) { r.Isolation.ProbeURL = "" }, code: 2, want: "no isolation probe URL"},
+		{name: "no pod positive control", change: func(r *report.Report) { r.Isolation.PodReachableBefore = false }, code: 2, want: "from a pod before isolation"},
+		{name: "pod egress unverified", change: func(r *report.Report) { r.Isolation.PodVerified = false }, code: 2, want: "pod network after isolation"},
+		{name: "an older report has no pod probe", change: func(r *report.Report) {
+			r.Isolation.PodVerified, r.Isolation.PodReachableBefore, r.Isolation.ProbePods = false, false, nil
+		}, code: 2, want: "from a pod before isolation"},
 		{name: "setup failed", change: func(r *report.Report) {
 			r.Verdict, r.Error, r.Operations = report.Errored, "Docker unavailable", nil
 		}, code: 2, want: "Docker unavailable"},
@@ -59,7 +64,10 @@ func TestVerifyReport(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			r := &report.Report{
 				Drill: "delivery", Verdict: report.Passed,
-				Isolation: report.Isolation{Verified: true, ReachableBefore: true, ProbeURL: "https://probe.example"},
+				Isolation: report.Isolation{
+					Verified: true, ReachableBefore: true, ProbeURL: "https://probe.example",
+					PodVerified: true, PodReachableBefore: true, ProbePods: []string{"kube-system/coredns-1"},
+				},
 				Operations: []report.Operation{
 					{Name: "install", Type: "helmInstall", Status: report.StatusPassed},
 					{Name: "cronjobs/site/backup", Type: "runCronJob", Status: report.StatusPassed},

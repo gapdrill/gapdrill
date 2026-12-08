@@ -35,7 +35,10 @@ func TestLearnedImages(t *testing.T) {
 
 func TestLearnRunReport(t *testing.T) {
 	in := demoInput()
-	in.Isolation = Isolation{Learn: true, ProbeURL: "https://1.1.1.1"}
+	in.Isolation = Isolation{
+		Learn: true, ProbeURL: "https://1.1.1.1",
+		PodVerified: true, PodReachableBefore: true, ProbePods: []string{"kube-system/coredns-6f6b679f8f-x2l9q"},
+	}
 	in.LearnedPulled = []string{"docker.io/library/busybox:1.36.1", "docker.io/library/busybox:1.37.0", "docker.io/library/python:3.12-alpine"}
 	r := Build(in)
 	if len(r.Learned) != 3 || r.Learned[1].InBundle || !r.Learned[0].InBundle {
@@ -47,7 +50,8 @@ func TestLearnRunReport(t *testing.T) {
 		"## Images the release pulled",
 		"- `docker.io/library/busybox:1.37.0` (not in the bundle)",
 		"- Learn run: pods could reach only the cluster",
-		"The probe check doesn't apply to a learn run",
+		"The node probe doesn't apply to a learn run",
+		"Verified from the pod network: https://1.1.1.1 was reachable from pod `kube-system/coredns-6f6b679f8f-x2l9q` before isolation and unreachable after.",
 	} {
 		if !strings.Contains(md, want) {
 			t.Errorf("Markdown lacks %q:\n%s", want, md)

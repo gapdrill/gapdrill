@@ -84,7 +84,7 @@ func (r *Report) Markdown() string {
 		p("- Learn run: pods could reach only the cluster and the bundle registry (iptables and ip6tables rules inside each node), but the nodes stayed online.\n")
 		p("- Names outside the cluster got NXDOMAIN from CoreDNS.\n")
 		p("- Every pull asked the bundle registry first; images the bundle lacked came from their own registries.\n")
-		p("- The probe check doesn't apply to a learn run: the nodes are online by design.\n")
+		p("- The node probe doesn't apply to a learn run: the nodes are online by design.\n")
 	} else {
 		p("- Nodes and pods could reach only the cluster and the bundle registry (iptables and ip6tables rules inside each node).\n")
 		p("- Names outside the cluster got NXDOMAIN from CoreDNS.\n")
@@ -98,6 +98,15 @@ func (r *Report) Markdown() string {
 		p("- %s was unreachable after isolation, but also before it, so the probe proves less than usual: the host may be offline.\n", r.Isolation.ProbeURL)
 	default:
 		p("- Isolation was not verified.\n")
+	}
+	pods := strings.Join(r.Isolation.ProbePods, "`, `")
+	switch {
+	case r.Isolation.PodVerified && r.Isolation.PodReachableBefore:
+		p("- Verified from the pod network: %s was reachable from pod `%s` before isolation and unreachable after.\n", r.Isolation.ProbeURL, pods)
+	case r.Isolation.PodVerified:
+		p("- %s was unreachable from pod `%s` after isolation, but also before it, so the pod probe proves less than usual.\n", r.Isolation.ProbeURL, pods)
+	default:
+		p("- Pod egress was not verified by a probe.\n")
 	}
 	if r.Isolation.RejectedPackets > 0 {
 		p("- %d outbound packet%s rejected during the drill.\n", r.Isolation.RejectedPackets, pluralWas(r.Isolation.RejectedPackets))

@@ -30,7 +30,9 @@ that aren't scheduled yet are in [docs/ideas.md](docs/ideas.md).
   for pull request gates.
 - Learn mode: `--learn` lists every image the release pulled, marking the
   ones the bundle lacked ([design](docs/design/0003-learn-mode.md)).
-- A probe pod, to verify pod egress directly as well as by rule presence.
+- A probe from a running pod's network namespace verifies pod egress
+  directly, in strict and learn runs
+  ([design](docs/design/0006-pod-egress-probe.md)).
 - Blocked connections attributed to the pods that made them.
 
 ## v0.3: real bundles, Helm revisions and operators

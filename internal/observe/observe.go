@@ -27,6 +27,7 @@ import (
 
 	"github.com/gapdrill/gapdrill/internal/dnsmon"
 	"github.com/gapdrill/gapdrill/internal/evidence"
+	"github.com/gapdrill/gapdrill/internal/mirror"
 )
 
 // SystemNamespaces hold the cluster's own components. Their pods are tracked
@@ -51,6 +52,8 @@ type Observer struct {
 	spans  map[netip.Addr][]span
 	seen   map[string]bool
 	owners map[types.UID]string
+	// used maps each image a workload's pod named to the workloads.
+	used map[string]map[string]bool
 
 	factory informers.SharedInformerFactory
 	jobs    batchlisters.JobLister
@@ -80,6 +83,7 @@ func New(cs kubernetes.Interface, logf func(format string, args ...any)) *Observ
 		spans:  map[netip.Addr][]span{},
 		seen:   map[string]bool{},
 		owners: map[types.UID]string{},
+		used:   map[string]map[string]bool{},
 	}
 }
 
@@ -233,7 +237,58 @@ func (o *Observer) onPod(ctx context.Context, obj any, deleted bool) {
 	if deleted || o.ignore[pod.Namespace] {
 		return
 	}
+	o.recordImages(pod, ref)
 	o.checkContainers(ctx, pod, ref, now)
+}
+
+// recordImages notes every image the pod's spec names, whether or not it
+// could be pulled.
+func (o *Observer) recordImages(pod *corev1.Pod, ref evidence.Pod) {
+	workload := ref.Owner
+	if workload == "" {
+		workload = "Pod " + pod.Namespace + "/" + pod.Name
+	}
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	for _, cs := range [][]corev1.Container{pod.Spec.InitContainers, pod.Spec.Containers} {
+		for _, c := range cs {
+			if c.Image == "" {
+				continue
+			}
+			if o.used[c.Image] == nil {
+				o.used[c.Image] = map[string]bool{}
+			}
+			o.used[c.Image][workload] = true
+		}
+	}
+}
+
+// UsedImages returns every image the release's workloads named, as canonical
+// references, with the workloads that named each, sorted.
+func (o *Observer) UsedImages() map[string][]string {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	merged := map[string]map[string]bool{}
+	for image, workloads := range o.used {
+		ref := image
+		if img, err := mirror.Parse(image); err == nil {
+			ref = img.String()
+		}
+		if merged[ref] == nil {
+			merged[ref] = map[string]bool{}
+		}
+		for w := range workloads {
+			merged[ref][w] = true
+		}
+	}
+	out := make(map[string][]string, len(merged))
+	for ref, workloads := range merged {
+		for w := range workloads {
+			out[ref] = append(out[ref], w)
+		}
+		sort.Strings(out[ref])
+	}
+	return out
 }
 
 func (o *Observer) trackIPs(pod *corev1.Pod, ref evidence.Pod, now time.Time, deleted bool) {

@@ -288,6 +288,29 @@ the package; gapdrill shows which of the release's workloads would fail with
 only its images. A split package (`.part000` and later) must be joined into
 one file first. [Design](docs/design/0007-zarf-packages.md)
 
+## Check the images a chart declares
+
+Charts can list their images in a `helm.sh/images` annotation in `Chart.yaml`
+([HIP-0015](https://github.com/helm/community/blob/main/hips/hip-0015.md)),
+or Artifact Hub's `artifacthub.io/images`, so air-gapped sites know what to
+mirror. The list is written by hand, and rendering the chart can't check it:
+operators and jobs choose images at runtime. A drill records every image the
+release's workloads used, so every report compares the two:
+
+- `chartImages.undeclared` lists the images the annotation misses, with the
+  workloads that used them;
+- `chartImages.notUsed` lists declared images nothing used during the drill;
+- `chart-images.yaml` holds the annotation for every image the release used,
+  ready to paste into `Chart.yaml`.
+
+The check doesn't change the drill's verdict. To make it a release gate:
+
+```sh
+gapdrill verify-report gapdrill-report/report.json --require-declared-images
+```
+
+[Design](docs/design/0008-declared-chart-images.md)
+
 ## Gate a release on a saved report
 
 A chart with no Helm test hooks can pass a drill with its test step skipped.

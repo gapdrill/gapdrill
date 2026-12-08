@@ -27,6 +27,7 @@ Check `gapdrill compare --help` for availability in the installed CLI.
 | `operations[]` | One entry per operation that ran or was skipped (fields below) |
 | `unattributedFindings[]` | Findings outside every operation's window |
 | `learnedImages[]` | Learn runs only: `{image, inBundle}` for every image the release pulled |
+| `chartImages` | v0.3.0+. The charts' `helm.sh/images` (or `artifacthub.io/images`) annotation against the images the workloads used: `annotated`, `annotations`, `declared`, `used` and `undeclared` (`{image, workloads}`), `notUsed`, `problems`. `verify-report --require-declared-images` fails on any undeclared image, a missing annotation or a problem. |
 
 For a release decision, `gapdrill verify-report report.json
 --require-operation chart-tests` checks strict isolation, from the node and

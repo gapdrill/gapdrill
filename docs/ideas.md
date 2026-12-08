@@ -22,7 +22,7 @@ changes the drill or report formats or how isolation works.
 | 5 | [Upgrade and rollback drills](#5-upgrade-and-rollback-drills) | Prove | M | Proposed |
 | 6 | [Restricted networks](#6-restricted-networks-proxies-and-allow-lists) | Prove | M | Proposed |
 | 7 | [Egress inventory](#7-egress-inventory) | Show | S | Shipped in v0.1 |
-| 8 | [Check Artifact Hub image lists](#8-check-artifact-hub-image-lists) | Show | S | Proposed |
+| 8 | [Check Artifact Hub image lists](#8-check-artifact-hub-image-lists) | Show | S | Ships in v0.3 |
 | 9 | [Fix hints](#9-fix-hints) | Explain and fix | S–M | Shipped in v0.1 |
 | 10 | [Readiness badge](#10-readiness-badge) | Show | S | Proposed |
 | 11 | [Drills in an existing cluster](#11-drills-in-an-existing-cluster) | Prove | L | Research |
@@ -175,6 +175,11 @@ actually pulled, and report the difference.
 rely on.
 
 **Effort.** S.
+
+**Status.** Ships in v0.3. Every report compares the images the release's
+workloads used with the chart's `helm.sh/images` annotation (HIP-0015), or
+`artifacthub.io/images` when that's what the chart has, and writes the
+annotation for what it saw: see [design doc 0008](design/0008-declared-chart-images.md).
 
 ## 9. Fix hints
 

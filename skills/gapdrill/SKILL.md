@@ -152,6 +152,7 @@ A reused directory can retain a previous run's optional files.
 | `report.json` | For tools. The schema and `jq` recipes are in [references/report.md](references/report.md). |
 | `egress.cdx.json` | A CycloneDX BOM of every outside host each workload looked up. Not written when the drill couldn't run. |
 | `images.learned.txt` | Written when a learn run records at least one new image reference in the node store. |
+| `chart-images.yaml` | v0.3.0+. A `helm.sh/images` annotation (HIP-0015) for every image the release's workloads used, ready to paste into `Chart.yaml`. |
 
 Each finding has a `kind`, a `message` and usually a `fix`. When gapdrill saw
 the pod, it also has `pod.owner`, such as `CronJob demo-cleanup` or

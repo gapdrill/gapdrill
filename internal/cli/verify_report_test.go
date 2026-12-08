@@ -59,6 +59,17 @@ func TestVerifyReport(t *testing.T) {
 		{name: "invalid verdict", change: func(r *report.Report) { r.Verdict = report.Failed }, code: 3, want: "disagrees"},
 		{name: "missing operation identity", change: func(r *report.Report) { r.Operations[0].Name = "" }, code: 3, want: "operations[0]"},
 		{name: "unnamed drill", change: func(r *report.Report) { r.Drill = "" }, code: 3, want: "drill name"},
+		{name: "declared images not required", change: func(r *report.Report) { r.ChartImages = nil }, want: "gate passed"},
+		{name: "every image declared", args: []string{"--require-declared-images"}, want: "gate passed"},
+		{name: "an older report has no image check", change: func(r *report.Report) { r.ChartImages = nil },
+			args: []string{"--require-declared-images"}, code: 1, want: "no chart image check"},
+		{name: "an image the annotation misses", change: func(r *report.Report) {
+			r.ChartImages.Undeclared = []report.UsedImage{{Image: "docker.io/library/busybox:1.37.0", Workloads: []string{"CronJob cleanup"}}}
+		}, args: []string{"--require-declared-images"}, code: 1, want: "doesn't list docker.io/library/busybox:1.37.0, used by CronJob cleanup"},
+		{name: "no annotation", change: func(r *report.Report) { r.ChartImages.Annotated = false },
+			args: []string{"--require-declared-images"}, code: 1, want: "doesn't declare its images"},
+		{name: "an unreadable annotation", change: func(r *report.Report) { r.ChartImages.Problems = []string{"chart web: bad list"} },
+			args: []string{"--require-declared-images"}, code: 1, want: "incomplete: chart web: bad list"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -67,6 +78,10 @@ func TestVerifyReport(t *testing.T) {
 				Isolation: report.Isolation{
 					Verified: true, ReachableBefore: true, ProbeURL: "https://probe.example",
 					PodVerified: true, PodReachableBefore: true, ProbePods: []string{"kube-system/coredns-1"},
+				},
+				ChartImages: &report.ChartImages{
+					Annotated: true, Declared: []string{"ghcr.io/acme/web:1"},
+					Used: []report.UsedImage{{Image: "ghcr.io/acme/web:1", Workloads: []string{"Deployment web"}}},
 				},
 				Operations: []report.Operation{
 					{Name: "install", Type: "helmInstall", Status: report.StatusPassed},

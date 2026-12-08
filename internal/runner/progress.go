@@ -116,6 +116,16 @@ func (p *progress) summary(w io.Writer, r *report.Report, paths []string) {
 	default:
 		fmt.Fprintf(&b, "\n%d bundle images weren't pulled during the drill; the report lists them.\n", n)
 	}
+	if c := r.ChartImages; c != nil {
+		switch n := len(c.Undeclared); {
+		case !c.Annotated && len(c.Used) > 0:
+			fmt.Fprintf(&b, "\nThe chart doesn't declare its images (helm.sh/images); chart-images.yaml has the annotation for the %d it used.\n", len(c.Used))
+		case n == 1:
+			fmt.Fprintf(&b, "\nThe chart's image annotation doesn't list 1 image the release used; the report lists it.\n")
+		case n > 1:
+			fmt.Fprintf(&b, "\nThe chart's image annotation doesn't list %d images the release used; the report lists them.\n", n)
+		}
+	}
 	if len(paths) > 0 {
 		fmt.Fprintf(&b, "\nReport: %s\n", strings.Join(paths, ", "))
 	}

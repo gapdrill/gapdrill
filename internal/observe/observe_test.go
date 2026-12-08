@@ -6,6 +6,7 @@ package observe
 import (
 	"context"
 	"net/netip"
+	"reflect"
 	"testing"
 	"time"
 
@@ -92,5 +93,33 @@ func TestImagePullFailureIsRecordedOncePerPodAndImage(t *testing.T) {
 	ev := o.Evidence()
 	if len(ev) != 1 || ev[0].Kind != evidence.ImagePullFailed || ev[0].Image != "busybox:1.37.0" || ev[0].Pod.Owner != "CronJob demo-cleanup" {
 		t.Fatalf("want one image-pull-failed item for busybox:1.37.0, got %+v", ev)
+	}
+}
+
+func TestUsedImagesCollectsEveryWorkloadImage(t *testing.T) {
+	o := New(fake.NewClientset(), t.Logf)
+	pod := func(ns, name, owner string, init []string, containers ...string) {
+		p := &corev1.Pod{ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: ns}}
+		for _, img := range init {
+			p.Spec.InitContainers = append(p.Spec.InitContainers, corev1.Container{Name: "init", Image: img})
+		}
+		for _, img := range containers {
+			p.Spec.Containers = append(p.Spec.Containers, corev1.Container{Name: "main", Image: img})
+		}
+		o.recordImages(p, evidence.Pod{Namespace: ns, Name: name, Owner: owner})
+	}
+	pod("demo", "web-1", "Deployment web", []string{"busybox:1.36.1"}, "ghcr.io/acme/web:1")
+	pod("demo", "web-2", "Deployment web", nil, "ghcr.io/acme/web:1")
+	// The same image written two ways is one image.
+	pod("demo", "cleanup-1", "CronJob cleanup", nil, "docker.io/library/busybox:1.36.1")
+	pod("demo", "bare", "", nil, "redis:7")
+
+	want := map[string][]string{
+		"docker.io/library/busybox:1.36.1": {"CronJob cleanup", "Deployment web"},
+		"ghcr.io/acme/web:1":               {"Deployment web"},
+		"docker.io/library/redis:7":        {"Pod demo/bare"},
+	}
+	if got := o.UsedImages(); !reflect.DeepEqual(got, want) {
+		t.Fatalf("UsedImages() = %v, want %v", got, want)
 	}
 }

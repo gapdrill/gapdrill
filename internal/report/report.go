@@ -56,6 +56,9 @@ type Report struct {
 	Unattributed []Finding `json:"unattributedFindings,omitempty"`
 	// Learned lists every image the release pulled, in a learn run.
 	Learned []LearnedImage `json:"learnedImages,omitempty"`
+	// ChartImages checks the charts' helm.sh/images annotation against the
+	// images the workloads used, when the drill ran.
+	ChartImages *ChartImages `json:"chartImages,omitempty"`
 }
 
 // Environment describes where the drill ran.

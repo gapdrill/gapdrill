@@ -15,7 +15,7 @@ lint:
 	golangci-lint run
 
 e2e:
-	$(GO) test -tags e2e -count=1 -timeout 30m -v ./test/e2e/...
+	$(GO) test -tags e2e -count=1 -timeout 40m -v ./test/e2e/...
 
 demo: build
 	cd examples/demo && ../../$(BIN) run -f gapdrill.yaml

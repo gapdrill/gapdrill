@@ -18,7 +18,13 @@ import (
 )
 
 func TestRunHelmRevisionOperations(t *testing.T) {
-	dir := t.TempDir()
+	// The fake helm prints its working directory. On macOS the temporary
+	// directory is under /var, a symlink to /private/var, and the shell can
+	// report either form, so compare the resolved path.
+	dir, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
 	helm := filepath.Join(dir, "helm")
 	if err := os.WriteFile(helm, []byte("#!/bin/sh\npwd\nprintf '%s\\n' \"$@\"\n"), 0o700); err != nil {
 		t.Fatal(err)

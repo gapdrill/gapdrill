@@ -67,12 +67,12 @@ the operations users depend on and reports which ones fail, and why.`,
 // `run --chart` and `init`.
 type autoFlags struct {
 	chart, name, namespace, imagesFile, ociArchive string
-	archiveDigest                                  string
+	zarfPackage, archiveDigest                     string
 	images, values, set                            []string
 }
 
 // autoFlagNames are the flags that only mean something with --chart.
-var autoFlagNames = []string{"images", "image", "oci-archive", "name", "namespace", "values", "set"}
+var autoFlagNames = []string{"images", "image", "oci-archive", "zarf-package", "name", "namespace", "values", "set"}
 
 func (a *autoFlags) register(cmd *cobra.Command) {
 	f := cmd.Flags()
@@ -80,6 +80,7 @@ func (a *autoFlags) register(cmd *cobra.Command) {
 	f.StringVar(&a.imagesFile, "images", "", "file listing the bundle's images, one per line")
 	registerArchiveDigest(cmd, &a.archiveDigest)
 	f.StringVar(&a.ociArchive, "oci-archive", "", "shipped OCI image-layout tar containing the release images")
+	f.StringVar(&a.zarfPackage, "zarf-package", "", "shipped Zarf package (.tar.zst or .tar) whose images are the bundle")
 	f.StringArrayVar(&a.images, "image", nil, "an image in the bundle (repeatable)")
 	f.StringVar(&a.name, "name", "", "release name (default: the chart's name)")
 	f.StringVar(&a.namespace, "namespace", "", "release namespace (default: the release name)")
@@ -104,8 +105,8 @@ func registerArchiveDigest(cmd *cobra.Command, target *string) {
 // drill builds the drill the flags describe. Paths are relative to the
 // current directory.
 func (a *autoFlags) drill() (*spec.Drill, error) {
-	if a.ociArchive == "" && a.imagesFile == "" && len(a.images) == 0 {
-		return nil, errors.New("--chart needs the bundle's images: use --oci-archive TAR or supply --images FILE or --image REF")
+	if a.ociArchive == "" && a.zarfPackage == "" && a.imagesFile == "" && len(a.images) == 0 {
+		return nil, errors.New("--chart needs the bundle's images: use --oci-archive TAR, --zarf-package FILE, or --images FILE or --image REF")
 	}
 	var set map[string]string
 	for _, kv := range a.set {
@@ -128,6 +129,7 @@ func (a *autoFlags) drill() (*spec.Drill, error) {
 		Namespace:     a.namespace,
 		ImagesFile:    a.imagesFile,
 		OCIArchive:    a.ociArchive,
+		ZarfPackage:   a.zarfPackage,
 		ArchiveDigest: a.archiveDigest,
 		Images:        a.images,
 		ValuesFiles:   a.values,

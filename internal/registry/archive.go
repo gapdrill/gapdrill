@@ -5,6 +5,8 @@ package registry
 
 import (
 	"archive/tar"
+	"bufio"
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/json"
@@ -18,32 +20,68 @@ import (
 
 	"github.com/google/go-containerregistry/pkg/name"
 	v1 "github.com/google/go-containerregistry/pkg/v1"
+	"github.com/google/go-containerregistry/pkg/v1/empty"
 	"github.com/google/go-containerregistry/pkg/v1/layout"
 	"github.com/google/go-containerregistry/pkg/v1/remote"
 	"github.com/google/go-containerregistry/pkg/v1/types"
+	"github.com/klauspost/compress/zstd"
 
 	"github.com/gapdrill/gapdrill/internal/mirror"
 )
 
-// Archive is a private snapshot of the OCI layout shipped in a tar file.
-// Its digest covers the entire original tar, including headers and padding.
+// Archive is a private snapshot of the OCI layout shipped in a file: an OCI
+// image-layout tar, or the images of a Zarf package. Its digest covers the
+// entire shipped file as it is, compressed or not.
 type Archive struct {
 	Digest      string
 	Images      []mirror.Image
+	Format      ArchiveFormat
 	dir         string
 	index       v1.ImageIndex
 	descriptors map[mirror.Image]v1.Descriptor
 }
 
-// OpenArchive stages and checks the archive before any registry or cluster
-// is started. The caller owns the snapshot until Close.
+// ArchiveFormat says where the OCI image layout sits in a shipped file.
+type ArchiveFormat struct {
+	// Kind names the format in reports and messages.
+	Kind string
+	// prefix is the layout's directory inside the tar, "" for its root.
+	prefix string
+	// zarf packages may be zstd-compressed, must have a zarf.yaml, and may
+	// ship no images at all.
+	zarf bool
+}
+
+// The supported formats.
+var (
+	OCIArchiveFormat  = ArchiveFormat{Kind: "OCI archive"}
+	ZarfPackageFormat = ArchiveFormat{Kind: "Zarf package", prefix: "images/", zarf: true}
+)
+
+// zstdMagic starts every zstd frame (RFC 8878).
+var zstdMagic = []byte{0x28, 0xb5, 0x2f, 0xfd}
+
+// OpenArchive stages and checks an OCI image-layout tar before any registry
+// or cluster is started. The caller owns the snapshot until Close.
 func OpenArchive(ctx context.Context, filename, expectedDigest string) (*Archive, error) {
+	return openArchive(ctx, filename, expectedDigest, OCIArchiveFormat)
+}
+
+// OpenZarfPackage stages and checks the images of a Zarf package, as
+// `zarf package create` writes it: a tar, usually zstd-compressed, with the
+// images as an OCI image layout under images/. Nothing else in the package is
+// written to disk.
+func OpenZarfPackage(ctx context.Context, filename, expectedDigest string) (*Archive, error) {
+	return openArchive(ctx, filename, expectedDigest, ZarfPackageFormat)
+}
+
+func openArchive(ctx context.Context, filename, expectedDigest string, format ArchiveFormat) (*Archive, error) {
 	info, err := os.Stat(filename)
 	if err != nil {
 		return nil, err
 	}
 	if !info.Mode().IsRegular() {
-		return nil, fmt.Errorf("%s must be a regular OCI archive file", filename)
+		return nil, fmt.Errorf("%s must be a regular %s file", filename, format.Kind)
 	}
 	f, err := os.Open(filename)
 	if err != nil {
@@ -54,7 +92,7 @@ func OpenArchive(ctx context.Context, filename, expectedDigest string) (*Archive
 	if err != nil {
 		return nil, err
 	}
-	a := &Archive{dir: dir, descriptors: make(map[mirror.Image]v1.Descriptor)}
+	a := &Archive{Format: format, dir: dir, descriptors: make(map[mirror.Image]v1.Descriptor)}
 	err = a.stage(ctx, f)
 	if err == nil && expectedDigest != "" && a.Digest != expectedDigest {
 		err = fmt.Errorf("archive digest mismatch: expected %s, got %s", expectedDigest, a.Digest)
@@ -64,7 +102,7 @@ func OpenArchive(ctx context.Context, filename, expectedDigest string) (*Archive
 	}
 	if err != nil {
 		a.Close()
-		return nil, fmt.Errorf("read OCI archive %s: %w", filename, err)
+		return nil, fmt.Errorf("read %s %s: %w", format.Kind, filename, err)
 	}
 	return a, nil
 }
@@ -89,8 +127,27 @@ const maxArchiveJSON = 16 << 20
 
 func (a *Archive) stage(ctx context.Context, source io.Reader) error {
 	sum := sha256.New()
-	input := io.TeeReader(archiveReader{ctx, source}, sum)
-	tr := tar.NewReader(input)
+	// Every byte of the file passes through the hash once, however much of it
+	// the decompressor and the tar reader consume.
+	input := bufio.NewReader(io.TeeReader(archiveReader{ctx, source}, sum))
+	var stream io.Reader = input
+	if a.Format.zarf {
+		head, _ := input.Peek(len(zstdMagic))
+		switch {
+		case bytes.Equal(head, zstdMagic):
+			dec, err := zstd.NewReader(input, zstd.WithDecoderConcurrency(1))
+			if err != nil {
+				return err
+			}
+			defer dec.Close()
+			stream = dec
+		case len(head) > 0 && head[0] == '{':
+			// zarf package create --max-package-size writes a JSON part000.
+			return errors.New("this is the first part of a split Zarf package; join the parts after it into one file and use that")
+		}
+	}
+	tr := tar.NewReader(stream)
+	sawManifest := false
 	for {
 		h, err := tr.Next()
 		if errors.Is(err, io.EOF) {
@@ -100,6 +157,16 @@ func (a *Archive) stage(ctx context.Context, source io.Reader) error {
 			return err
 		}
 		entry := strings.TrimPrefix(h.Name, "./")
+		if a.Format.zarf && entry == "zarf.yaml" {
+			sawManifest = true
+		}
+		if a.Format.prefix != "" {
+			rest, ok := strings.CutPrefix(entry, a.Format.prefix)
+			if !ok {
+				continue // the rest of the package isn't image content
+			}
+			entry = rest
+		}
 		if h.Typeflag == tar.TypeDir {
 			continue
 		}
@@ -133,7 +200,11 @@ func (a *Archive) stage(ctx context.Context, source io.Reader) error {
 			return err
 		}
 	}
-	// tar.Reader stops at the end markers. The shipped file can have more padding.
+	if a.Format.zarf && !sawManifest {
+		return errors.New("no zarf.yaml at the root: not a Zarf package")
+	}
+	// tar.Reader stops at the end markers. The shipped file can have more
+	// padding, and a compressed one more frames.
 	if _, err := io.Copy(io.Discard, input); err != nil {
 		return err
 	}
@@ -166,6 +237,11 @@ func (a *Archive) writeMember(entry string, blob v1.Hash, data io.Reader) error 
 func (a *Archive) readIndex(ctx context.Context) error {
 	var version struct{ ImageLayoutVersion string }
 	if err := readArchiveJSON(filepath.Join(a.dir, "oci-layout"), &version); err != nil {
+		if errors.Is(err, os.ErrNotExist) && a.Format.zarf && !exists(filepath.Join(a.dir, "index.json")) {
+			// A Zarf package of charts or manifests alone ships no images.
+			a.index = empty.Index
+			return nil
+		}
 		if errors.Is(err, os.ErrNotExist) {
 			return errors.New("missing oci-layout metadata, expected an OCI image-layout tar")
 		}
@@ -332,4 +408,9 @@ func (a *Archive) Push(ctx context.Context, reg *Registry, img mirror.Image) (st
 		return "", fmt.Errorf("push archived image %s: %w", img, err)
 	}
 	return d.Digest.String(), nil
+}
+
+func exists(path string) bool {
+	_, err := os.Stat(path)
+	return err == nil
 }

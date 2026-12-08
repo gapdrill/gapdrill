@@ -57,7 +57,11 @@ type Cluster struct {
 type Bundle struct {
 	// OCIArchive is a shipped OCI image-layout tar, relative to the drill.
 	OCIArchive string `json:"ociArchive,omitempty"`
-	// ArchiveDigest pins the complete tar to the expected SHA-256.
+	// ZarfPackage is a shipped Zarf package (.tar.zst or .tar), relative to
+	// the drill. Its images are the bundle.
+	ZarfPackage string `json:"zarfPackage,omitempty"`
+	// ArchiveDigest pins the complete OCI archive or Zarf package file to the
+	// expected SHA-256.
 	ArchiveDigest string `json:"archiveDigest,omitempty"`
 	// ImagesFile holds one image reference per line. '#' starts a comment.
 	ImagesFile string `json:"imagesFile,omitempty"`

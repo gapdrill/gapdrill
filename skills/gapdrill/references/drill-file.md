@@ -55,7 +55,8 @@ operations:
 | `bundle.imagesFile` | one image source | The image list file, relative to the drill file (format below). |
 | `bundle.images` | one image source | More image references, added after the file's. Duplicates are dropped. |
 | `bundle.ociArchive` | one image source | Uncompressed OCI image-layout tar, relative to the drill. Use it as the sole image source. |
-| `bundle.archiveDigest` | no | Expected SHA-256 of the complete OCI tar, including its headers and padding. |
+| `bundle.zarfPackage` | one image source | A Zarf package as `zarf package create` writes it (`.tar.zst` or `.tar`), relative to the drill. Its images are the bundle. v0.3.0+. |
+| `bundle.archiveDigest` | no | Expected SHA-256 of the complete OCI tar or Zarf package file, as shipped. |
 | `release.chart` | yes | A local chart directory, relative to the drill file, or any reference Helm accepts. |
 | `release.name` | yes | A lowercase DNS label of at most 53 characters. |
 | `release.namespace` | no | Defaults to `release.name`. Created if it doesn't exist. |
@@ -118,7 +119,7 @@ More on `exec`:
 ## Image list format
 
 For an archive-backed delivery, use `gapdrill run --help` to check that the
-installed binary supports `--oci-archive`. You can run `gapdrill validate
+installed binary supports `--oci-archive` (or `--zarf-package`). You can run `gapdrill validate
 -f delivery.yaml --archive-digest "${RELEASE_ARCHIVE_DIGEST:?}"` to check
 the archive's bytes and referenced blobs before starting Docker.
 

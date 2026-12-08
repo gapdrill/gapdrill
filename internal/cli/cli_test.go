@@ -62,8 +62,11 @@ func TestRunRejectsInconsistentFlags(t *testing.T) {
 	}{
 		{[]string{"run", "--name", "web"}, "--name needs --chart"},
 		{[]string{"run", "--oci-archive", "site.tar"}, "--oci-archive needs --chart"},
-		{[]string{"run", "--chart", "./web", "--oci-archive", "site.tar", "--images", "refs.txt"}, "ociArchive cannot be combined"},
-		{[]string{"init", "--chart", "./web", "--oci-archive", "site.tar", "--image", "app:1"}, "ociArchive cannot be combined"},
+		{[]string{"run", "--chart", "./web", "--oci-archive", "site.tar", "--images", "refs.txt"}, "only one image source"},
+		{[]string{"init", "--chart", "./web", "--oci-archive", "site.tar", "--image", "app:1"}, "only one image source"},
+		{[]string{"run", "--chart", "./web", "--zarf-package", "pkg.tar.zst", "--images", "refs.txt"}, "only one image source"},
+		{[]string{"run", "--chart", "./web", "--zarf-package", "pkg.tar.zst", "--oci-archive", "site.tar"}, "only one image source"},
+		{[]string{"run", "--zarf-package", "pkg.tar.zst"}, "--zarf-package needs --chart"},
 		{[]string{"run", "--chart", "./web"}, "needs the bundle's images"},
 		{[]string{"run", "--chart", "./web", "--image", "busybox:1", "-f", "x.yaml"}, "not both"},
 		{[]string{"run", "--chart", "./web", "--image", "busybox:1", "--set", "novalue"}, "want key=value"},

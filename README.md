@@ -272,6 +272,22 @@ gapdrill run -f delivery-drill.yaml --archive-digest "${RELEASE_ARCHIVE_DIGEST:?
 A mismatch prints the expected and observed digests and exits 3 before
 cluster setup. `gapdrill validate` accepts the same flag.
 
+## Test a shipped Zarf package
+
+If you deliver with [Zarf](https://github.com/zarf-dev/zarf), drill the
+package file you ship. gapdrill reads the images Zarf put in the package,
+compressed (`.tar.zst`) or not, and serves only those to the cluster.
+`--archive-digest` and `bundle.archiveDigest` pin the package file itself.
+
+```sh
+gapdrill run --chart ./charts/my-chart --zarf-package zarf-package-my-app-amd64-1.0.0.tar.zst
+```
+
+In a drill file, use `bundle.zarfPackage`. Zarf creates, moves and deploys
+the package; gapdrill shows which of the release's workloads would fail with
+only its images. A split package (`.part000` and later) must be joined into
+one file first. [Design](docs/design/0007-zarf-packages.md)
+
 ## Gate a release on a saved report
 
 A chart with no Helm test hooks can pass a drill with its test step skipped.
@@ -312,7 +328,8 @@ in the [kube-state-metrics example](examples/kube-state-metrics/README.md).
 |---|---|
 | `metadata.name` | Name of the drill (a lowercase DNS label). |
 | `bundle.ociArchive` | Shipped OCI image-layout tar, relative to the drill. Use this as the sole image source. |
-| `bundle.archiveDigest` | Optional SHA-256 pin for the complete tar supplied by `ociArchive`. |
+| `bundle.zarfPackage` | Shipped Zarf package (`.tar.zst` or `.tar`), relative to the drill. Its images are the bundle. Use this as the sole image source. |
+| `bundle.archiveDigest` | Optional SHA-256 pin for the complete file supplied by `ociArchive` or `zarfPackage`. |
 | `bundle.imagesFile` | File with one image reference per line; `#` starts a comment. Relative to the drill file. |
 | `bundle.images` | More image references, added to the file's. |
 | `cluster.nodeImage` | Override the kind node image (and so the Kubernetes version). |

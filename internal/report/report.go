@@ -68,7 +68,10 @@ type Environment struct {
 // Bundle lists the images the offline site had.
 type Bundle struct {
 	// ArchiveDigest identifies the exact OCI tar supplied to an archive-backed drill.
-	ArchiveDigest string   `json:"archiveDigest,omitempty"`
+	ArchiveDigest string `json:"archiveDigest,omitempty"`
+	// ArchiveFormat is "OCI archive" or "Zarf package" for an archive-backed
+	// drill.
+	ArchiveFormat string   `json:"archiveFormat,omitempty"`
 	Images        []string `json:"images"`
 	// NotPulled lists the bundle images no node pulled during the drill.
 	// Operations the drill didn't run may still need them.

@@ -176,6 +176,13 @@ func loadBundle(ctx context.Context, d *spec.Drill, suppliedDigest string) ([]mi
 		}
 		return archive.Images, archive, nil
 	}
+	if d.Bundle.ZarfPackage != "" {
+		archive, err := registry.OpenZarfPackage(ctx, d.Path(d.Bundle.ZarfPackage), digest)
+		if err != nil {
+			return nil, nil, fmt.Errorf("bundle.zarfPackage: %w", err)
+		}
+		return archive.Images, archive, nil
+	}
 	refs, err := d.BundleImages()
 	if err != nil {
 		return nil, nil, err
@@ -303,6 +310,7 @@ func (r *run) buildReport(harnessErr error) *report.Report {
 	rep := report.Build(in)
 	if r.archive != nil {
 		rep.Bundle.ArchiveDigest = r.archive.Digest
+		rep.Bundle.ArchiveFormat = r.archive.Format.Kind
 	}
 	return rep
 }

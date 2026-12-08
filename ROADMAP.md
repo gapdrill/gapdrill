@@ -46,7 +46,8 @@ that aren't scheduled yet are in [docs/ideas.md](docs/ideas.md).
   directly, in strict and learn runs
   ([design](docs/design/0006-pod-egress-probe.md)).
 - Blocked connections attributed to the pods that made them.
-- Future bundle inputs include Zarf packages and Hauler stores.
+- Drill the shipped Zarf package
+  ([design](docs/design/0007-zarf-packages.md)). Hauler stores are next.
 - Operator workflows: apply manifests and wait for conditions.
 
 ## v0.4: faster feedback

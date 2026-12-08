@@ -25,8 +25,8 @@ func (b Bundle) ExpectedArchiveDigest(supplied string) (string, error) {
 	if supplied == "" {
 		return "", nil
 	}
-	if b.OCIArchive == "" {
-		return "", errors.New("requires bundle.ociArchive")
+	if b.OCIArchive == "" && b.ZarfPackage == "" {
+		return "", errors.New("requires bundle.ociArchive or bundle.zarfPackage")
 	}
 	if err := ValidateArchiveDigest(supplied); err != nil {
 		return "", err
@@ -55,11 +55,17 @@ func (d *Drill) Validate() error {
 		add("metadata.name", "must be a lowercase DNS label (a-z, 0-9 and '-', at most 63 characters), got %q", d.Metadata.Name)
 	}
 	hasList := d.Bundle.ImagesFile != "" || len(d.Bundle.Images) != 0
-	if d.Bundle.OCIArchive == "" && !hasList {
-		add("bundle", "set imagesFile, images, or ociArchive")
+	sources := 0
+	for _, set := range []bool{hasList, d.Bundle.OCIArchive != "", d.Bundle.ZarfPackage != ""} {
+		if set {
+			sources++
+		}
 	}
-	if d.Bundle.OCIArchive != "" && hasList {
-		add("bundle", "ociArchive cannot be combined with imagesFile or images")
+	switch {
+	case sources == 0:
+		add("bundle", "set imagesFile, images, ociArchive or zarfPackage")
+	case sources > 1:
+		add("bundle", "set only one image source: ociArchive, zarfPackage, or imagesFile and images")
 	}
 	if _, err := d.Bundle.ExpectedArchiveDigest(""); err != nil {
 		add("bundle.archiveDigest", "%v", err)

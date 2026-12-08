@@ -24,6 +24,7 @@ type AutoOptions struct {
 	Name, Namespace string
 	ImagesFile      string
 	OCIArchive      string
+	ZarfPackage     string
 	ArchiveDigest   string
 	Images          []string
 	ValuesFiles     []string
@@ -54,7 +55,7 @@ func Auto(o AutoOptions) (*Drill, error) {
 		Metadata:   Metadata{Name: name},
 		Bundle: Bundle{
 			ImagesFile: o.ImagesFile, Images: o.Images,
-			OCIArchive: o.OCIArchive, ArchiveDigest: o.ArchiveDigest,
+			OCIArchive: o.OCIArchive, ZarfPackage: o.ZarfPackage, ArchiveDigest: o.ArchiveDigest,
 		},
 		Release: Release{
 			Chart:       o.Chart,
@@ -134,6 +135,7 @@ func InitFile(d *Drill, dir string) ([]byte, error) {
 	f.Release.Chart = relPath(d, dir, d.Release.Chart, true)
 	f.Bundle.ImagesFile = relPath(d, dir, d.Bundle.ImagesFile, false)
 	f.Bundle.OCIArchive = relPath(d, dir, d.Bundle.OCIArchive, false)
+	f.Bundle.ZarfPackage = relPath(d, dir, d.Bundle.ZarfPackage, false)
 	f.Release.ValuesFiles = make([]string, len(d.Release.ValuesFiles))
 	for i, v := range d.Release.ValuesFiles {
 		f.Release.ValuesFiles[i] = relPath(d, dir, v, false)
@@ -181,6 +183,9 @@ metadata:
 bundle:
 {{- if .Bundle.OCIArchive }}
   ociArchive: {{ q .Bundle.OCIArchive }}
+{{- end }}
+{{- if .Bundle.ZarfPackage }}
+  zarfPackage: {{ q .Bundle.ZarfPackage }} # the Zarf package shipped to the site; its images are the bundle
 {{- end }}
 {{- if .Bundle.ArchiveDigest }}
   archiveDigest: {{ q .Bundle.ArchiveDigest }}

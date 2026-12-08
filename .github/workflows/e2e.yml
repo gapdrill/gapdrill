@@ -31,7 +31,20 @@ jobs:
       - uses: azure/setup-helm@2f5e7bc67f1f9972ab16657bb795f36d8f04de0e # v5.1.0
         with:
           version: ${{ matrix.helm }}
+      - name: Install Zarf, to drill a package it creates
+        env:
+          ZARF_VERSION: v1.1.0
+        run: |
+          asset="zarf_${ZARF_VERSION}_Linux_amd64"
+          curl -fsSLO "https://github.com/zarf-dev/zarf/releases/download/${ZARF_VERSION}/${asset}"
+          curl -fsSLo zarf-checksums.txt "https://github.com/zarf-dev/zarf/releases/download/${ZARF_VERSION}/checksums.txt"
+          grep " ${asset}\$" zarf-checksums.txt | sha256sum --check --strict
+          sudo install "${asset}" /usr/local/bin/zarf
+          rm "${asset}" zarf-checksums.txt
+          zarf version
       - name: Run the demo drills on kind
+        env:
+          GAPDRILL_E2E_REQUIRE_ZARF: "true"
         run: go test -tags e2e -count=1 -timeout 35m -v ./test/e2e/...
       - name: Remove anything a failed run left behind
         if: always()

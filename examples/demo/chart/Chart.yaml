@@ -4,3 +4,11 @@ description: A small chart with the offline bugs gapdrill is built to catch.
 type: application
 version: 0.1.0
 appVersion: "1.0.0"
+annotations:
+  # The images the chart declares (HIP-0015). Like many real lists, it misses
+  # the image that only the scheduled cleanup job uses.
+  helm.sh/images: |
+    - name: web
+      image: docker.io/library/busybox:1.36.1
+    - name: post-install
+      image: docker.io/library/python:3.12-alpine

@@ -308,6 +308,9 @@ func (r *run) buildReport(harnessErr error) *report.Report {
 		in.Evidence = r.attributedEvidence()
 	}
 	rep := report.Build(in)
+	if harnessErr == nil && r.obs != nil && rep.RanCount() > 0 {
+		rep.ChartImages = r.chartImages()
+	}
 	if r.archive != nil {
 		rep.Bundle.ArchiveDigest = r.archive.Digest
 		rep.Bundle.ArchiveFormat = r.archive.Format.Kind
@@ -345,6 +348,13 @@ func (r *run) writeReport(rep *report.Report) ([]string, error) {
 			return nil, err
 		}
 		paths = append(paths, bomPath)
+	}
+	if c := rep.ChartImages; c != nil && len(c.Used) > 0 {
+		chartPath := filepath.Join(r.o.ReportDir, "chart-images.yaml")
+		if err := os.WriteFile(chartPath, c.File(rep.Drill, rep.GapdrillVersion), 0o644); err != nil {
+			return nil, err
+		}
+		paths = append(paths, chartPath)
 	}
 	if len(rep.Learned) > 0 {
 		learnedPath := filepath.Join(r.o.ReportDir, "images.learned.txt")

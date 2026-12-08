@@ -16,6 +16,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -129,6 +130,17 @@ func TestDemoDrillCatchesBothOfflineBugs(t *testing.T) {
 		t.Errorf("the release uses every bundle image, but these are listed as not pulled: %v", r.Bundle.NotPulled)
 	}
 
+	// The chart's helm.sh/images annotation (HIP-0015) misses the image only
+	// the CronJob uses, and the report says which workload used it.
+	cleanupImage := report.UsedImage{Image: "docker.io/library/busybox:1.37.0", Workloads: []string{"CronJob demo-cleanup"}}
+	if c := r.ChartImages; c == nil || !c.Annotated || len(c.Used) != 3 || len(c.NotUsed) != 0 ||
+		len(c.Undeclared) != 1 || !reflect.DeepEqual(c.Undeclared[0], cleanupImage) {
+		t.Errorf("want busybox:1.37.0 undeclared, used by the CronJob: %+v", r.ChartImages)
+	}
+	if b, err := os.ReadFile(filepath.Join(dir, "chart-images.yaml")); err != nil || !strings.Contains(string(b), "image: docker.io/library/busybox:1.37.0") {
+		t.Errorf("chart-images.yaml should hold the annotation for every image used (%v):\n%s", err, b)
+	}
+
 	bom, err := os.ReadFile(filepath.Join(dir, "egress.cdx.json"))
 	if err != nil || !strings.Contains(string(bom), `"dns:pypi.org"`) || !strings.Contains(string(bom), "demo-post-install") {
 		t.Errorf("the egress inventory should list pypi.org, looked up by the hook (%v):\n%s", err, bom)
@@ -230,9 +242,18 @@ func TestLearnRunListsEveryImageTheReleasePulled(t *testing.T) {
 }
 
 func TestFixedDemoDrillPasses(t *testing.T) {
-	r, code, _ := drill(t, "gapdrill-fixed.yaml")
+	r, code, dir := drill(t, "gapdrill-fixed.yaml")
 	if code != 0 || r.Verdict != report.Passed {
 		t.Fatalf("exit code %d, verdict %s; want 0 and passed: %+v", code, r.Verdict, r.Operations)
+	}
+	// Shipping the image fixes the drill, not the chart's image list: a release
+	// gate that requires the list to be complete still fails.
+	gate := []string{"verify-report", filepath.Join(dir, "report.json"), "--require-operation", "scheduled-cleanup"}
+	if code, out := cli(t, gate...); code != 0 {
+		t.Errorf("the offline gate should pass: exit %d\n%s", code, out)
+	}
+	if code, out := cli(t, append(gate, "--require-declared-images")...); code != 1 || !strings.Contains(out, "doesn't list docker.io/library/busybox:1.37.0, used by CronJob demo-cleanup") {
+		t.Errorf("the declared-images gate should fail on the CronJob's image: exit %d\n%s", code, out)
 	}
 }
 

@@ -16,7 +16,8 @@ gapdrill run -f gapdrill.yaml
 
 It reports `install` failing because the hook looked up `pypi.org`, and
 `scheduled-cleanup` failing because `busybox:1.37.0` isn't in the bundle.
-`chart-tests` passes.
+`chart-tests` passes. The chart's `helm.sh/images` annotation misses the same
+image, and the report's "Images the chart declares" section says so.
 
 Then run the fixed drill:
 

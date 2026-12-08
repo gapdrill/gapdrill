@@ -83,6 +83,10 @@ func (r *Report) Markdown() string {
 		p("\n")
 	}
 
+	if r.ChartImages != nil {
+		r.ChartImages.markdown(&b)
+	}
+
 	p("## How the cluster was isolated\n\n")
 	if r.Isolation.Learn {
 		p("- Learn run: pods could reach only the cluster and the bundle registry (iptables and ip6tables rules inside each node), but the nodes stayed online.\n")

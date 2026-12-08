@@ -19,6 +19,7 @@ import (
 func newVerifyReport(stdout io.Writer) *cobra.Command {
 	var required []string
 	var archiveDigest string
+	var declaredImages bool
 	cmd := &cobra.Command{
 		Use:   "verify-report REPORT",
 		Short: "Check whether a saved report meets an offline release gate",
@@ -26,6 +27,8 @@ func newVerifyReport(stdout io.Writer) *cobra.Command {
 a probe that was reachable before isolation and unreachable afterward, and at
 least one operation that ran. Use --require-operation repeatedly for specific
 release paths and --archive-digest to check the delivery recorded in the report.
+With --require-declared-images, the chart's helm.sh/images annotation (HIP-0015)
+must list every image the release used.
 
 Exit codes: 0 the gate passed, 1 a release requirement failed, 2 the report
 cannot establish a strict offline run, 3 invalid report or command input.`,
@@ -59,6 +62,9 @@ cannot establish a strict offline run, 3 invalid report or command input.`,
 				fmt.Fprintf(stdout, "Offline evidence is incomplete: %v\n", err)
 				return exitError{runner.ExitError}
 			}
+			if declaredImages {
+				failures = append(failures, r.CheckDeclaredImages()...)
+			}
 			if len(failures) > 0 {
 				fmt.Fprintln(stdout, "Offline release gate failed.")
 				for _, failure := range failures {
@@ -71,6 +77,7 @@ cannot establish a strict offline run, 3 invalid report or command input.`,
 		},
 	}
 	cmd.Flags().StringArrayVar(&required, "require-operation", nil, "exact report operation name that must pass (repeatable)")
+	cmd.Flags().BoolVar(&declaredImages, "require-declared-images", false, "also require the chart's helm.sh/images annotation (HIP-0015) to list every image the release used")
 	registerArchiveDigest(cmd, &archiveDigest)
 	return cmd
 }

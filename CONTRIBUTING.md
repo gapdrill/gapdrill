@@ -10,7 +10,7 @@ You need Go 1.26 or later, Docker (Docker Desktop works) and Helm 3 or 4.
 make build      # bin/gapdrill
 make test       # unit tests, with the race detector
 make lint       # golangci-lint
-make e2e        # the demo drills on real kind clusters (about five minutes)
+make e2e        # the e2e drills on real kind clusters (about 20 minutes)
 ```
 
 Unit tests need no Docker. Put new logic in the pure packages (`spec`,

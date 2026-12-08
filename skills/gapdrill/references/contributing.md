@@ -36,7 +36,7 @@ make build                      # bin/gapdrill
 make test                       # go test -race -count=1 ./... (no Docker needed)
 make lint                       # golangci-lint v2 (gofmt, goimports, errorlint, misspell, ...)
 shellcheck action/*.sh          # CI lints the Action's scripts too
-make e2e                        # demo drills on real kind clusters, about 5 minutes
+make e2e                        # e2e drills on real kind clusters, about 20 minutes
 make demo                       # build, then drill examples/demo/gapdrill.yaml
 make snapshot                   # unsigned local build of every release archive (needs goreleaser)
 go test ./internal/report -update   # regenerate testdata/demo.golden.md after a Markdown change, then review the diff

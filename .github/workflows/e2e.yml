@@ -18,7 +18,7 @@ jobs:
   demo:
     name: demo drills (Helm ${{ matrix.helm }})
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 40
     strategy:
       fail-fast: false
       matrix:
@@ -32,7 +32,7 @@ jobs:
         with:
           version: ${{ matrix.helm }}
       - name: Run the demo drills on kind
-        run: go test -tags e2e -count=1 -timeout 25m -v ./test/e2e/...
+        run: go test -tags e2e -count=1 -timeout 35m -v ./test/e2e/...
       - name: Remove anything a failed run left behind
         if: always()
         run: go run ./cmd/gapdrill cleanup

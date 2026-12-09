@@ -30,6 +30,10 @@ changes the drill or report formats or how isolation works.
 | 13 | [Unused bundle images](#13-unused-bundle-images) | Explain and fix | S | Shipped in v0.1 |
 | 14 | [Registry override drills](#14-registry-override-drills) | Prove | M | Proposed |
 | 15 | [Signature policies offline](#15-signature-policies-offline) | Prove | L | Proposed |
+| 16 | [Offline-only failures: a control run](#16-offline-only-failures-a-control-run) | Explain and fix | M | Proposed |
+| 17 | [The smallest allow-list](#17-the-smallest-allow-list) | Prove | M–L | Proposed |
+| 18 | [Every configuration a customer can choose](#18-every-configuration-a-customer-can-choose) | Prove | M | Proposed |
+| 19 | [Offline lifetime](#19-offline-lifetime) | Prove | M | Proposed |
 
 "Next up" marks the ideas that matter most for adoption: they remove setup,
 put gapdrill in every pull request and produce public evidence.
@@ -292,3 +296,97 @@ why.
 conditions as everything else.
 
 **Effort.** L.
+
+## 16. Offline-only failures: a control run
+
+**Problem.** A drill can fail for reasons that have nothing to do with the
+internet, such as a chart that needs a CNI or a kernel module kind lacks, a
+resource limit, or a bug that fails online too. Reported as an offline
+problem, such a failure costs a maintainer's time and gapdrill's credibility.
+
+**Idea.** Run the drill twice, on two identical clusters: the strict drill,
+and a control that is online. Then classify every failure. Either it fails
+only offline, which is an offline problem, or it fails online too, which
+isn't. This is differential testing (W. M. McKeeman, *Differential Testing
+for Software*, Digital Technical Journal 10(1), 1998): two runs that should
+agree, where a difference points at the cause. Here the runs differ in one
+variable, the network.
+
+**What's new.** A finding reports its cause, not only its symptom. The field
+tests can report upstream only what the control shows is offline-specific.
+
+**Effort.** M. The control cluster doubles a run's resources, so it should be
+optional.
+
+## 17. The smallest allow-list
+
+**Problem.** Many disconnected sites let a few hosts through a firewall rather
+than none ([idea 6](#6-restricted-networks-proxies-and-allow-lists)). Teams
+guess the list from documentation, and the guess is either too broad for the
+security review or too narrow for the release.
+
+**Idea.** Start from the hosts a learn run saw the release look up. Allow a
+subset in each drill, and search for a 1-minimal set: one where removing any
+host makes an operation fail. The search is delta debugging (A. Zeller and R.
+Hildebrandt, *Simplifying and Isolating Failure-Inducing Input*, IEEE TSE
+28(2), 2002). The learn run's lineage, which operation looked up which host,
+narrows the search the way lineage-driven fault injection does (P. Alvaro, J.
+Rosen and J. M. Hellerstein, *Lineage-driven Fault Injection*, SIGMOD 2015,
+[doi:10.1145/2723372.2723711](https://doi.org/10.1145/2723372.2723711)).
+Write the result as a NetworkPolicy and a firewall list.
+
+**What's new.** An allow-list taken from evidence, minimal by construction.
+
+**Effort.** M to L. Each step of the search is a drill, so the lineage has to
+keep the search short.
+
+## 18. Every configuration a customer can choose
+
+**Problem.** The images and hosts a release needs depend on its values. Enable
+metrics, for example, and an exporter image appears. A bundle tested with the
+default values can miss what another customer's configuration needs, and
+testing every combination is impossible.
+
+**Idea.** Find the chart's feature switches (boolean values, `enabled` flags,
+subchart conditions), and check a covering array over them. A covering array
+tests every pair of switch settings in a handful of configurations (D. M.
+Cohen, S. R. Dalal, M. L. Fredman and G. C. Patton, *The AETG System*, IEEE
+TSE 23(7), 1997). Kuhn, Wallace and Gallo found that the failures they studied
+were triggered by combinations of few conditions (*Software Fault Interactions
+and Implications for Software Testing*, IEEE TSE 30(6), 2004,
+[doi:10.1109/TSE.2004.24](https://doi.org/10.1109/TSE.2004.24)), so
+low-strength coverage finds most configuration-dependent needs. With
+`gapdrill check`, each configuration takes seconds. The report names the
+setting that needs each image, for example "`metrics.enabled=true` needs
+`quay.io/example/exporter:2`".
+
+**What's new.** A bundle that covers the configurations customers can choose,
+with the reason each image is in it.
+
+**Effort.** M with `check`; more with drills.
+
+## 19. Offline lifetime
+
+**Problem.** A release can pass every drill on the day it's installed and still
+stop at a disconnected site months later, when certificates expire. Many
+charts create webhook certificates valid for a year and renew them only on
+upgrade. Linkerd's, for example, default to
+[365 days](https://linkerd.io/2.16/tasks/rotating_webhooks_certificates/).
+An ACME issuer needs the internet to renew at all, and offline sites upgrade
+rarely. This is software aging (Y. Huang, C. Kintala, N. Kolettis and N. D.
+Fulton, *Software Rejuvenation: Analysis, Module and Applications*, FTCS-25,
+1995): the failure comes from elapsed time, not from any one event.
+
+**Idea.** After the operations, list every certificate the release created:
+TLS secrets, and webhook and APIService CA bundles. Record each one's expiry,
+and whether anything in the cluster can renew it offline. cert-manager with a
+self-signed or CA issuer can; an ACME issuer can't. The report states the
+release's offline lifetime, for example "works offline for 364 days, until
+secret `x` expires, and nothing renews it". A release gate can require a
+minimum.
+
+**What's new.** The time dimension of running offline, measured before a
+release ships.
+
+**Effort.** M.
+

@@ -1,0 +1,18 @@
+{{- /*
+The web server's TLS certificate, generated when the chart renders, as many
+charts generate their webhook certificates. It's valid for a year, and only
+an upgrade of the release generates a new one: a site that doesn't upgrade
+within the year loses TLS. gapdrill's offline lifetime check finds it.
+*/}}
+{{- $ca := genCA (printf "%s-ca" .Release.Name) 365 }}
+{{- $dns := printf "%s-web.%s.svc" .Release.Name .Release.Namespace }}
+{{- $cert := genSignedCert $dns nil (list $dns) 365 $ca }}
+apiVersion: v1
+kind: Secret
+metadata:
+  name: {{ .Release.Name }}-web-tls
+type: kubernetes.io/tls
+data:
+  tls.crt: {{ $cert.Cert | b64enc }}
+  tls.key: {{ $cert.Key | b64enc }}
+  ca.crt: {{ $ca.Cert | b64enc }}

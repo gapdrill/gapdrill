@@ -321,6 +321,33 @@ gapdrill verify-report gapdrill-report/report.json --require-declared-images
 
 [Design](docs/design/0008-declared-chart-images.md)
 
+## Offline lifetime
+
+A release can pass a drill on the day it's installed and still stop at a
+disconnected site a year later, when a certificate expires that nothing there
+can renew. Charts that generate certificates with `genSignedCert` are typical:
+only an upgrade replaces them. After every drill, gapdrill reads the
+certificates the release created and how each one is renewed:
+
+- cert-manager with a self-signed or CA issuer renews offline;
+- an ACME issuer on the internet doesn't;
+- a certificate Helm rendered lasts until the next upgrade.
+
+The report states how long the release can run offline, and which
+certificate expires first:
+
+```text
+Offline lifetime: 364 days, until Secret demo/demo-web-tls (tls.crt) expires; it's rendered by Helm, so only an upgrade replaces it.
+```
+
+Gate a release on it:
+
+```sh
+gapdrill verify-report gapdrill-report/report.json --min-offline-lifetime 730d
+```
+
+[Design](docs/design/0009-offline-lifetime.md)
+
 ## Gate a release on a saved report
 
 A chart with no Helm test hooks can pass a drill with its test step skipped.

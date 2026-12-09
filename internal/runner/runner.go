@@ -18,6 +18,7 @@ import (
 	"strings"
 	"time"
 
+	"k8s.io/client-go/dynamic"
 	"k8s.io/client-go/kubernetes"
 	"sigs.k8s.io/kind/pkg/apis/config/defaults"
 
@@ -86,6 +87,7 @@ type run struct {
 	cluster    *cluster.Cluster
 	registry   *registry.Registry
 	cs         kubernetes.Interface
+	dyn        dynamic.Interface
 	obs        *observe.Observer
 	isolatedAt time.Time
 
@@ -102,6 +104,9 @@ type run struct {
 	// run; learned lists the ones pulled since.
 	imagesBefore []string
 	learned      []string
+	// lifetime is what the release's certificates allow, read before the
+	// cluster goes.
+	lifetime *report.OfflineLifetime
 }
 
 // Run runs a drill and returns the process exit code.
@@ -334,6 +339,7 @@ func (r *run) buildReport(harnessErr error) *report.Report {
 	rep := report.Build(in)
 	if harnessErr == nil && r.obs != nil && rep.RanCount() > 0 {
 		rep.ChartImages = r.chartImages()
+		rep.OfflineLifetime = r.lifetime
 	}
 	if r.archive != nil {
 		rep.Bundle.ArchiveDigest = r.archive.Digest

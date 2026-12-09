@@ -7,8 +7,14 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/gapdrill/gapdrill/internal/report"
+)
+
+var (
+	reportTime = time.Date(2026, 12, 9, 12, 0, 0, 0, time.UTC)
+	webCert    = report.Certificate{Source: "Secret delivery/web-tls (tls.crt)", NotAfter: reportTime.Add(364 * 24 * time.Hour), Renewal: report.UpgradeOnly}
 )
 
 func TestVerifyReport(t *testing.T) {
@@ -60,6 +66,12 @@ func TestVerifyReport(t *testing.T) {
 		{name: "missing operation identity", change: func(r *report.Report) { r.Operations[0].Name = "" }, code: 3, want: "operations[0]"},
 		{name: "unnamed drill", change: func(r *report.Report) { r.Drill = "" }, code: 3, want: "drill name"},
 		{name: "declared images not required", change: func(r *report.Report) { r.ChartImages = nil }, want: "gate passed"},
+		{name: "offline lifetime not required", change: func(r *report.Report) { r.OfflineLifetime = nil }, want: "gate passed"},
+		{name: "long enough offline", args: []string{"--min-offline-lifetime", "30d"}, want: "gate passed"},
+		{name: "not long enough offline", args: []string{"--min-offline-lifetime", "730d"}, code: 1, want: "can run offline for 364 days"},
+		{name: "an older report has no lifetime check", change: func(r *report.Report) { r.OfflineLifetime = nil },
+			args: []string{"--min-offline-lifetime", "8760h"}, code: 1, want: "no offline lifetime check"},
+		{name: "an unreadable lifetime", args: []string{"--min-offline-lifetime", "two years"}, code: 3, want: "730d"},
 		{name: "every image declared", args: []string{"--require-declared-images"}, want: "gate passed"},
 		{name: "an older report has no image check", change: func(r *report.Report) { r.ChartImages = nil },
 			args: []string{"--require-declared-images"}, code: 1, want: "no chart image check"},
@@ -79,6 +91,8 @@ func TestVerifyReport(t *testing.T) {
 					Verified: true, ReachableBefore: true, ProbeURL: "https://probe.example",
 					PodVerified: true, PodReachableBefore: true, ProbePods: []string{"kube-system/coredns-1"},
 				},
+				FinishedAt:      reportTime,
+				OfflineLifetime: &report.OfflineLifetime{LimitedBy: &webCert, Days: 364, Certificates: []report.Certificate{webCert}},
 				ChartImages: &report.ChartImages{
 					Annotated: true, Declared: []string{"ghcr.io/acme/web:1"},
 					Used: []report.UsedImage{{Image: "ghcr.io/acme/web:1", Workloads: []string{"Deployment web"}}},

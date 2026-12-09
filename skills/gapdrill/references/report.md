@@ -28,6 +28,7 @@ Check `gapdrill compare --help` for availability in the installed CLI.
 | `unattributedFindings[]` | Findings outside every operation's window |
 | `learnedImages[]` | Learn runs only: `{image, inBundle}` for every image the release pulled |
 | `chartImages` | v0.3.0+. The charts' `helm.sh/images` (or `artifacthub.io/images`) annotation against the images the workloads used: `annotated`, `annotations`, `declared`, `used` and `undeclared` (`{image, workloads}`), `notUsed`, `problems`. `verify-report --require-declared-images` fails on any undeclared image, a missing annotation or a problem. |
+| `offlineLifetime` | v0.4.0+. Every certificate the release created (TLS secrets, webhook and APIService CA bundles), each with `renewal`: `offline`, `needs-internet`, `upgrade-only` (rendered by Helm) or `unknown`. `limitedBy` and `days` give how long the release can run offline. `verify-report --min-offline-lifetime 730d` gates on it. |
 
 For a release decision, `gapdrill verify-report report.json
 --require-operation chart-tests` checks strict isolation, from the node and

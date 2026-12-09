@@ -52,7 +52,7 @@ need kind: it's built in.
 Download a release for Linux or macOS, on amd64 or arm64:
 
 ```sh
-VERSION=v0.2.0
+VERSION=v0.3.0
 OS=$(uname -s | tr '[:upper:]' '[:lower:]')
 ARCH=$(uname -m | sed -e 's/x86_64/amd64/' -e 's/aarch64/arm64/')
 curl -fsSLO "https://github.com/gapdrill/gapdrill/releases/download/${VERSION}/gapdrill_${VERSION#v}_${OS}_${ARCH}.tar.gz"
@@ -139,7 +139,7 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v7
-      - uses: gapdrill/gapdrill@v0.2.0
+      - uses: gapdrill/gapdrill@v0.3.0
         with:
           drill: gapdrill.yaml
 ```
@@ -378,7 +378,7 @@ The [upgrade drill](examples/demo/gapdrill-upgrade.yaml) installs a working
 release, attempts an upgrade whose web image is missing, rolls back to
 revision 1, and tests the restored service. A second upgrade uses a shipped
 image and passes. Every step uses the same site bundle. The native operations
-are available in source builds after v0.2.0. [Upgrade and rollback semantics](docs/design/0004-helm-revisions.md)
+are available from v0.3.0. [Upgrade and rollback semantics](docs/design/0004-helm-revisions.md)
 
 ## Exit codes
 

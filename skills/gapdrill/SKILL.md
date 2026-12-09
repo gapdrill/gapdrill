@@ -31,11 +31,11 @@ host; only the cluster is offline.
 ## Before you run
 
 1. Check the tools: `gapdrill version`, `docker info`, `helm version --short`.
-   If gapdrill is missing, install v0.2.0 on Linux or
+   If gapdrill is missing, install v0.3.0 on Linux or
    macOS, on amd64 or arm64.
 
    ```sh
-   VERSION=v0.2.0
+   VERSION=v0.3.0
    OS=$(uname -s | tr '[:upper:]' '[:lower:]')
    ARCH=$(uname -m | sed -e 's/x86_64/amd64/' -e 's/aarch64/arm64/')
    curl -fsSLO "https://github.com/gapdrill/gapdrill/releases/download/${VERSION}/gapdrill_${VERSION#v}_${OS}_${ARCH}.tar.gz"

@@ -33,7 +33,7 @@ changes the drill or report formats or how isolation works.
 | 16 | [Offline-only failures: a control run](#16-offline-only-failures-a-control-run) | Explain and fix | M | Proposed |
 | 17 | [The smallest allow-list](#17-the-smallest-allow-list) | Prove | M–L | Proposed |
 | 18 | [Every configuration a customer can choose](#18-every-configuration-a-customer-can-choose) | Prove | M | Proposed |
-| 19 | [Offline lifetime](#19-offline-lifetime) | Prove | M | Proposed |
+| 19 | [Offline lifetime](#19-offline-lifetime) | Prove | M | Ships in v0.4 |
 
 "Next up" marks the ideas that matter most for adoption: they remove setup,
 put gapdrill in every pull request and produce public evidence.
@@ -394,4 +394,6 @@ minimum.
 release ships.
 
 **Effort.** M.
+
+**Status.** Ships in v0.4: see [design doc 0009](design/0009-offline-lifetime.md).
 

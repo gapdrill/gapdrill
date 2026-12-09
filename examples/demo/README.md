@@ -17,7 +17,9 @@ gapdrill run -f gapdrill.yaml
 It reports `install` failing because the hook looked up `pypi.org`, and
 `scheduled-cleanup` failing because `busybox:1.37.0` isn't in the bundle.
 `chart-tests` passes. The chart's `helm.sh/images` annotation misses the same
-image, and the report's "Images the chart declares" section says so.
+image, and the report's "Images the chart declares" section says so. Its web
+certificate, generated with `genSignedCert`, is valid for a year and only an
+upgrade replaces it, so the report's offline lifetime is about 365 days.
 
 Then run the fixed drill:
 

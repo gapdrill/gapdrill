@@ -63,6 +63,9 @@ that aren't scheduled yet are in [docs/ideas.md](docs/ideas.md).
   ([test/field](test/field/README.md)).
 - **Any CI system.** A JUnit report next to `report.json`, for GitLab,
   Jenkins, Azure DevOps and others.
+- **Offline lifetime.** How long a release can run offline before a
+  certificate it created expires that nothing at the site can renew, and a
+  release gate on it ([design](docs/design/0009-offline-lifetime.md)).
 - **Faster runs.** Copy bundle images in parallel, and reuse an image cache
   across runs.
 - **Charts from the site's registry.** Install the chart from the bundle

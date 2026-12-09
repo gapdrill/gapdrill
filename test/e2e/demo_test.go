@@ -137,6 +137,12 @@ func TestDemoDrillCatchesBothOfflineBugs(t *testing.T) {
 		len(c.Undeclared) != 1 || !reflect.DeepEqual(c.Undeclared[0], cleanupImage) {
 		t.Errorf("want busybox:1.37.0 undeclared, used by the CronJob: %+v", r.ChartImages)
 	}
+	// The chart renders a one-year certificate that only an upgrade renews,
+	// so the release can run offline for about a year.
+	if l := r.OfflineLifetime; l == nil || l.LimitedBy == nil || !strings.HasPrefix(l.LimitedBy.Source, "Secret demo/demo-web-tls") ||
+		l.LimitedBy.Renewal != report.UpgradeOnly || l.Days < 363 || l.Days > 365 {
+		t.Errorf("want a one-year offline lifetime from the web certificate: %+v", r.OfflineLifetime)
+	}
 	if b, err := os.ReadFile(filepath.Join(dir, "chart-images.yaml")); err != nil || !strings.Contains(string(b), "image: docker.io/library/busybox:1.37.0") {
 		t.Errorf("chart-images.yaml should hold the annotation for every image used (%v):\n%s", err, b)
 	}
@@ -251,6 +257,10 @@ func TestFixedDemoDrillPasses(t *testing.T) {
 	gate := []string{"verify-report", filepath.Join(dir, "report.json"), "--require-operation", "scheduled-cleanup"}
 	if code, out := cli(t, gate...); code != 0 {
 		t.Errorf("the offline gate should pass: exit %d\n%s", code, out)
+	}
+	// The chart's one-year certificate fails a gate that wants two years.
+	if code, out := cli(t, append(gate, "--min-offline-lifetime", "730d")...); code != 1 || !strings.Contains(out, "Secret demo/demo-web-tls") {
+		t.Errorf("the offline lifetime gate should fail on the web certificate: exit %d\n%s", code, out)
 	}
 	if code, out := cli(t, append(gate, "--require-declared-images")...); code != 1 || !strings.Contains(out, "doesn't list docker.io/library/busybox:1.37.0, used by CronJob demo-cleanup") {
 		t.Errorf("the declared-images gate should fail on the CronJob's image: exit %d\n%s", code, out)

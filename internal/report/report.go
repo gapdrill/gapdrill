@@ -59,6 +59,10 @@ type Report struct {
 	// ChartImages checks the charts' helm.sh/images annotation against the
 	// images the workloads used, when the drill ran.
 	ChartImages *ChartImages `json:"chartImages,omitempty"`
+	// OfflineLifetime is how long the release can run offline before a
+	// certificate it created expires and nothing can renew it, when the drill
+	// ran.
+	OfflineLifetime *OfflineLifetime `json:"offlineLifetime,omitempty"`
 }
 
 // Environment describes where the drill ran.

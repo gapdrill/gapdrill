@@ -126,6 +126,11 @@ func (p *progress) summary(w io.Writer, r *report.Report, paths []string) {
 			fmt.Fprintf(&b, "\nThe chart's image annotation doesn't list %d images the release used; the report lists them.\n", n)
 		}
 	}
+	if l := r.OfflineLifetime; l != nil {
+		if s := l.Summary(); s != "" {
+			fmt.Fprintf(&b, "\n%s\n", s)
+		}
+	}
 	if len(paths) > 0 {
 		fmt.Fprintf(&b, "\nReport: %s\n", strings.Join(paths, ", "))
 	}

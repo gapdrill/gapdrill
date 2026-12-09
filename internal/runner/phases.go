@@ -17,6 +17,7 @@ import (
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/util/wait"
+	"k8s.io/client-go/dynamic"
 	"k8s.io/client-go/kubernetes"
 	"k8s.io/client-go/tools/clientcmd"
 
@@ -24,6 +25,7 @@ import (
 	"github.com/gapdrill/gapdrill/internal/dnsmon"
 	"github.com/gapdrill/gapdrill/internal/evidence"
 	"github.com/gapdrill/gapdrill/internal/learn"
+	"github.com/gapdrill/gapdrill/internal/lifetime"
 	"github.com/gapdrill/gapdrill/internal/lockdown"
 	"github.com/gapdrill/gapdrill/internal/mirror"
 	"github.com/gapdrill/gapdrill/internal/observe"
@@ -62,7 +64,10 @@ func (r *run) prepare(ctx context.Context) error {
 		return err
 	}
 	cfg.QPS, cfg.Burst = 50, 100
-	r.cs, err = kubernetes.NewForConfig(cfg)
+	if r.cs, err = kubernetes.NewForConfig(cfg); err != nil {
+		return err
+	}
+	r.dyn, err = dynamic.NewForConfig(cfg)
 	return err
 }
 
@@ -419,6 +424,13 @@ func (r *run) collect() {
 		for _, node := range r.cluster.Nodes() {
 			r.iso.RejectedPackets += lockdown.Rejected(ctx, r.cluster, node)
 		}
+	}
+	if r.cs != nil && r.dyn != nil && !r.isolatedAt.IsZero() {
+		skip := make(map[string]bool, len(observe.SystemNamespaces))
+		for _, ns := range observe.SystemNamespaces {
+			skip[ns] = true
+		}
+		r.lifetime = lifetime.Collect(ctx, r.cs, r.dyn, skip, r.isolatedAt, time.Now())
 	}
 	if r.o.Learn && r.imagesBefore != nil {
 		if after, err := r.nodeImages(ctx); err == nil {

@@ -86,6 +86,9 @@ func (r *Report) Markdown() string {
 	if r.ChartImages != nil {
 		r.ChartImages.markdown(&b)
 	}
+	if r.OfflineLifetime != nil {
+		r.OfflineLifetime.markdown(&b)
+	}
 
 	p("## How the cluster was isolated\n\n")
 	if r.Isolation.Learn {

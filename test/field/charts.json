@@ -1,0 +1,14 @@
+[
+  {"name": "cert-manager", "repo": "https://charts.jetstack.io", "chart": "cert-manager", "set": ["crds.enabled=true"]},
+  {"name": "argo-cd", "repo": "https://argoproj.github.io/argo-helm", "chart": "argo-cd"},
+  {"name": "kyverno", "repo": "https://kyverno.github.io/kyverno", "chart": "kyverno"},
+  {"name": "keda", "repo": "https://kedacore.github.io/charts", "chart": "keda"},
+  {"name": "external-secrets", "repo": "https://charts.external-secrets.io", "chart": "external-secrets"},
+  {"name": "kube-state-metrics", "repo": "https://prometheus-community.github.io/helm-charts", "chart": "kube-state-metrics"},
+  {"name": "metrics-server", "repo": "https://kubernetes-sigs.github.io/metrics-server", "chart": "metrics-server", "set": ["args={--kubelet-insecure-tls}"]},
+  {"name": "dapr", "repo": "https://dapr.github.io/helm-charts", "chart": "dapr"},
+  {"name": "flux2", "repo": "https://fluxcd-community.github.io/helm-charts", "chart": "flux2"},
+  {"name": "crossplane", "repo": "https://charts.crossplane.io/stable", "chart": "crossplane"},
+  {"name": "cloudnative-pg", "repo": "https://cloudnative-pg.github.io/charts", "chart": "cloudnative-pg"},
+  {"name": "kubescape", "repo": "https://kubescape.github.io/helm-charts", "chart": "kubescape-operator", "set": ["clusterName=gapdrill"]}
+]

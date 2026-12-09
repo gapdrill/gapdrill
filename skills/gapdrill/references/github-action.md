@@ -39,7 +39,7 @@ jobs:
       - uses: azure/setup-helm@v5
         with:
           version: v3.22.1
-      - uses: gapdrill/gapdrill@v0.2.0
+      - uses: gapdrill/gapdrill@v0.3.0
         with:
           drill: gapdrill.yaml
 ```
@@ -54,7 +54,7 @@ commit SHAs), and follow the same convention.
 | `drill` | `gapdrill.yaml` | Path to the drill file |
 | `report-dir` | `gapdrill-report` | Where the report is written |
 | `args` | | Extra `gapdrill run` arguments, such as `--timeout 45m`. They're split on spaces, and quotes aren't interpreted. |
-| `version` | the action's release | The gapdrill release to run, such as `v0.2.0` |
+| `version` | the action's release | The gapdrill release to run, such as `v0.3.0` |
 | `upload-report` | `true` | Upload the report directory as an artifact |
 | `artifact-name` | `gapdrill-report` | The artifact's name. Give each drill its own. |
 | `compare` | `true` | v0.3.0+. On pull requests, compare with the base branch's latest run (needs `actions: read`) |
@@ -119,12 +119,12 @@ gapdrill compare base-report/report.json head-report/report.json
 Give each step its own `report-dir` and `artifact-name`:
 
 ```yaml
-      - uses: gapdrill/gapdrill@v0.2.0
+      - uses: gapdrill/gapdrill@v0.3.0
         with:
           drill: drills/minimal.yaml
           report-dir: minimal-report
           artifact-name: gapdrill-minimal
-      - uses: gapdrill/gapdrill@v0.2.0
+      - uses: gapdrill/gapdrill@v0.3.0
         with:
           drill: drills/full.yaml
           report-dir: full-report
@@ -135,7 +135,7 @@ Give each step its own `report-dir` and `artifact-name`:
 
 | `uses:` | What runs |
 |---|---|
-| `gapdrill/gapdrill@v0.2.0` | That release, after its signature and checksum are verified |
+| `gapdrill/gapdrill@v0.3.0` | That release, after its signature and checksum are verified |
 | `gapdrill/gapdrill@<commit SHA>` | A release at that commit, preferring a final tag. An untagged commit builds from source and needs Go 1.26 or later. |
 | A branch, or `./` in gapdrill's own repo | gapdrill built from source. Add `actions/setup-go` before it. |
 

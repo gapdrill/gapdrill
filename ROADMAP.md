@@ -52,13 +52,12 @@ that aren't scheduled yet are in [docs/ideas.md](docs/ideas.md).
   it with `verify-report --require-declared-images`
   ([design](docs/design/0008-declared-chart-images.md)).
 
-## v0.4: the whole site workflow, offline
+## v0.4: fast feedback, in any CI
 
-- **Helm offline too.** Run the Helm client inside the offline network, and
-  install the chart from the bundle registry as an OCI artifact, the way
-  sites deliver charts. Chart dependencies, remote values-schema references
-  and chart pulls from outside registries then fail as they would at the
-  site.
+- **A pre-check in seconds.** `gapdrill check` renders the chart and compares
+  the images it names, and the images its annotation declares, with the
+  bundle. It needs no Docker or cluster, so it fits every pull request, before
+  the drill.
 - **Field tests.** Drill widely used CNCF charts every week, and check the
   results by hand before reporting them upstream
   ([test/field](test/field/README.md)).
@@ -66,8 +65,9 @@ that aren't scheduled yet are in [docs/ideas.md](docs/ideas.md).
   Jenkins, Azure DevOps and others.
 - **Faster runs.** Copy bundle images in parallel, and reuse an image cache
   across runs.
-- A static pre-check comparing rendered images with the bundle, as a fast
-  first signal before the cluster run.
+- **Charts from the site's registry.** Install the chart from the bundle
+  registry as an OCI artifact, the way many sites deliver charts, so a chart
+  the site could only fetch from the internet fails the drill.
 
 ## v0.5: evidence a site can trust
 

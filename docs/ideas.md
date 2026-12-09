@@ -17,7 +17,7 @@ changes the drill or report formats or how isolation works.
 |---|---|---|---|---|
 | 1 | [Zero-config drills](#1-zero-config-drills) | Prove | M | Shipped in v0.1 |
 | 2 | [Pull request gate](#2-pull-request-gate) | Show | M | Ships in v0.3 |
-| 3 | [Offline readiness index](#3-offline-readiness-index) | Show | M | Next up |
+| 3 | [Offline readiness index](#3-offline-readiness-index) | Show | M | In progress |
 | 4 | [Learn mode](#4-learn-mode-write-the-bundle-from-what-ran) | Explain and fix | M | Shipped in v0.2 |
 | 5 | [Upgrade and rollback drills](#5-upgrade-and-rollback-drills) | Prove | M | Proposed |
 | 6 | [Restricted networks](#6-restricted-networks-proxies-and-allow-lists) | Prove | M | Proposed |
@@ -91,6 +91,11 @@ offline?" It's also gapdrill's largest real-world test suite: every chart that
 trips up the drill itself shows us a bug.
 
 **Effort.** M, then ongoing.
+
+**Status.** In progress. A weekly workflow drills widely used CNCF charts
+with a learn run and a strict run, and summarizes the results
+([test/field](../test/field/README.md)). Results are checked by hand before
+anything is reported upstream. Publishing them as a site is next.
 
 ## 4. Learn mode: write the bundle from what ran
 

@@ -13,6 +13,12 @@ make lint       # golangci-lint
 make e2e        # the e2e drills on real kind clusters (about 20 minutes)
 ```
 
+In CI, the e2e tests run in four parallel shards per Helm version;
+`test/e2e/shard.sh` balances them with the durations in
+`test/e2e/durations.txt` and puts every test in exactly one shard. A pull
+request that changes only documentation (Markdown, `docs/`, `skills/`)
+skips the build, test and cluster jobs.
+
 Unit tests need no Docker. Put new logic in the pure packages (`spec`,
 `mirror`, `lockdown`, `dnsmon`, `report`) where it can be unit-tested, and keep
 the I/O packages thin. If you change the Markdown report, regenerate its

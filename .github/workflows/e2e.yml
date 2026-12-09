@@ -15,14 +15,33 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  demo:
-    name: demo drills (Helm ${{ matrix.helm }})
+  # A pull request that changes only documentation skips the cluster jobs,
+  # and the gate below still passes, for that case only.
+  changes:
     runs-on: ubuntu-24.04
-    timeout-minutes: 40
+    outputs:
+      code: ${{ steps.diff.outputs.code }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - id: diff
+        run: bash .github/scripts/changes.sh
+
+  # The drills run in four shards per Helm version, in parallel. shard.sh
+  # balances them by duration and puts every test in exactly one shard.
+  demo:
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
+    name: demo drills (Helm ${{ matrix.helm }}, shard ${{ matrix.shard }}/4)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
     strategy:
       fail-fast: false
       matrix:
         helm: ["v3.22.1", "v4.3.2"]
+        shard: [1, 2, 3, 4]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
@@ -42,10 +61,14 @@ jobs:
           sudo install "${asset}" /usr/local/bin/zarf
           rm "${asset}" zarf-checksums.txt
           zarf version
-      - name: Run the demo drills on kind
+      - name: Run this shard's drills on kind
         env:
           GAPDRILL_E2E_REQUIRE_ZARF: "true"
-        run: go test -tags e2e -count=1 -timeout 35m -v ./test/e2e/...
+          SHARD: ${{ matrix.shard }}
+        run: |
+          tests=$(bash test/e2e/shard.sh 4 "$SHARD")
+          echo "Shard $SHARD/4 runs $tests"
+          go test -tags e2e -count=1 -timeout 20m -v -run "$tests" ./test/e2e/...
       - name: Remove anything a failed run left behind
         if: always()
         run: go run ./cmd/gapdrill cleanup
@@ -53,6 +76,8 @@ jobs:
   # Runs the GitHub Action from this checkout, the way a user's workflow
   # would. Used from a local path, the action builds gapdrill from source.
   action:
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
@@ -98,6 +123,8 @@ jobs:
   # does when it's used at a release tag: download, verify the signature and
   # checksum, run. The action job above only exercises builds from source.
   action-release:
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -121,14 +148,20 @@ jobs:
   # ci-ok job in ci.yml).
   e2e-ok:
     if: always()
-    needs: [demo, action, action-release]
+    needs: [changes, demo, action, action-release]
     runs-on: ubuntu-24.04
     steps:
       - name: Require every job to pass
         env:
+          CODE: ${{ needs.changes.outputs.code }}
           RESULTS: ${{ join(needs.*.result, ' ') }}
         run: |
-          echo "results: $RESULTS"
+          echo "code changed: $CODE; results: $RESULTS"
           for result in $RESULTS; do
-            [ "$result" = success ] || exit 1
+            case $result in
+            success) ;;
+            # Skipped jobs are fine only for a documentation-only change.
+            skipped) [ "$CODE" = false ] || exit 1 ;;
+            *) exit 1 ;;
+            esac
           done

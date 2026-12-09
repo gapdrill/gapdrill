@@ -10,10 +10,12 @@ import (
 	"archive/tar"
 	"bytes"
 	"compress/gzip"
+	"context"
 	"errors"
 	"fmt"
 	"io"
 	"os"
+	"os/exec"
 	"path"
 	"path/filepath"
 	"sort"
@@ -353,4 +355,36 @@ func AnnotationFor(images []string) string {
 		fmt.Fprintf(&b, "    - name: %s\n      image: %s\n", name, ref)
 	}
 	return b.String()
+}
+
+// Fetch returns a local path to a chart: the chart itself when it's on disk
+// relative to dir, or a packaged copy that helm pulls into dest. Pulling
+// needs the network, which the host has.
+func Fetch(ctx context.Context, helmBin, dir, chart, version, dest string) (string, error) {
+	if !strings.Contains(chart, "://") {
+		p := chart
+		if !filepath.IsAbs(p) {
+			p = filepath.Join(dir, p)
+		}
+		if _, err := os.Stat(p); err == nil {
+			return p, nil
+		}
+	}
+	if helmBin == "" {
+		return "", errors.New("it isn't on disk, and helm isn't on PATH to pull it")
+	}
+	args := []string{"pull", chart, "--destination", dest}
+	if version != "" {
+		args = append(args, "--version", version)
+	}
+	cmd := exec.CommandContext(ctx, helmBin, args...)
+	cmd.Dir = dir
+	if out, err := cmd.CombinedOutput(); err != nil {
+		return "", fmt.Errorf("helm pull: %s", strings.TrimSpace(string(out)))
+	}
+	pulled, err := filepath.Glob(filepath.Join(dest, "*.tgz"))
+	if err != nil || len(pulled) != 1 {
+		return "", fmt.Errorf("helm pull wrote %d chart archives", len(pulled))
+	}
+	return pulled[0], nil
 }

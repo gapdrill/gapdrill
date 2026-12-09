@@ -6,19 +6,14 @@ package runner
 import (
 	"context"
 	"fmt"
-	"os"
-	"os/exec"
 	"path/filepath"
 	"sort"
-	"strings"
 	"time"
 
 	"github.com/gapdrill/gapdrill/internal/chartimages"
 	"github.com/gapdrill/gapdrill/internal/report"
+	"github.com/gapdrill/gapdrill/internal/spec"
 )
-
-// chartRef is a chart the drill installs or upgrades to.
-type chartRef struct{ chart, version string }
 
 // chartImages compares the helm.sh/images annotations (HIP-0015) of the
 // drill's charts, the release's and each upgrade's with their subcharts, with
@@ -29,8 +24,8 @@ func (r *run) chartImages() *report.ChartImages {
 	c := &report.ChartImages{Declared: []string{}, Used: []report.UsedImage{}}
 	var declared []chartimages.Image
 	sources := map[string]bool{}
-	for i, ref := range r.chartRefs() {
-		path, err := r.chartPath(ctx, ref, i)
+	for i, ref := range uniqueCharts(r.drill.Charts()) {
+		path, err := chartimages.Fetch(ctx, r.helmBin, r.drill.Dir, ref.Chart, ref.Version, filepath.Join(r.tmpDir, fmt.Sprintf("chart-%d", i)))
 		if err == nil {
 			var charts []chartimages.Chart
 			if charts, err = chartimages.Read(path); err == nil {
@@ -47,7 +42,7 @@ func (r *run) chartImages() *report.ChartImages {
 			}
 		}
 		if err != nil {
-			c.Problems = append(c.Problems, fmt.Sprintf("couldn't read chart %s: %v", ref.chart, err))
+			c.Problems = append(c.Problems, fmt.Sprintf("couldn't read chart %s: %v", ref.Chart, err))
 		}
 	}
 	for s := range sources {
@@ -81,54 +76,18 @@ func (r *run) chartImages() *report.ChartImages {
 	return c
 }
 
-// chartRefs returns the release's chart and each upgrade's, once each.
-func (r *run) chartRefs() []chartRef {
-	refs := []chartRef{{chart: r.drill.Release.Chart}}
-	for _, op := range r.drill.Operations {
-		if up := op.HelmUpgrade; up != nil {
-			refs = append(refs, chartRef{chart: up.Chart, version: up.Version})
-		}
-	}
-	seen := map[chartRef]bool{}
-	out := refs[:0]
+// uniqueCharts drops repeats of the same chart and version: their
+// annotations are the same.
+func uniqueCharts(refs []spec.ChartRef) []spec.ChartRef {
+	type key struct{ chart, version string }
+	seen := map[key]bool{}
+	var out []spec.ChartRef
 	for _, ref := range refs {
-		if !seen[ref] {
-			seen[ref] = true
+		k := key{ref.Chart, ref.Version}
+		if !seen[k] {
+			seen[k] = true
 			out = append(out, ref)
 		}
 	}
 	return out
-}
-
-// chartPath returns a local path to the chart: the chart itself when it's on
-// disk, relative to the drill, or a copy Helm pulls. The host is online.
-func (r *run) chartPath(ctx context.Context, ref chartRef, i int) (string, error) {
-	if !strings.Contains(ref.chart, "://") {
-		if p := r.drill.Path(ref.chart); exists(p) {
-			return p, nil
-		}
-	}
-	if r.helmBin == "" {
-		return "", fmt.Errorf("it isn't on disk, and helm isn't on PATH to pull it")
-	}
-	dest := filepath.Join(r.tmpDir, fmt.Sprintf("chart-%d", i))
-	args := []string{"pull", ref.chart, "--destination", dest}
-	if ref.version != "" {
-		args = append(args, "--version", ref.version)
-	}
-	cmd := exec.CommandContext(ctx, r.helmBin, args...)
-	cmd.Dir = r.drill.Dir
-	if out, err := cmd.CombinedOutput(); err != nil {
-		return "", fmt.Errorf("helm pull: %s", strings.TrimSpace(string(out)))
-	}
-	pulled, err := filepath.Glob(filepath.Join(dest, "*.tgz"))
-	if err != nil || len(pulled) != 1 {
-		return "", fmt.Errorf("helm pull wrote %d chart archives", len(pulled))
-	}
-	return pulled[0], nil
-}
-
-func exists(p string) bool {
-	_, err := os.Stat(p)
-	return err == nil
 }

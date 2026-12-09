@@ -6,6 +6,7 @@ package spec
 import (
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -213,5 +214,25 @@ func TestChartRefPassesRemoteReferencesThrough(t *testing.T) {
 func TestImageListRejectsTwoRefsOnALine(t *testing.T) {
 	if _, err := parseImageList([]byte("busybox:1 alpine:3\n")); err == nil {
 		t.Fatal("want an error")
+	}
+}
+
+func TestChartsListsEveryChartTheDrillInstalls(t *testing.T) {
+	d := &Drill{
+		Release: Release{Chart: "./v1", ValuesFiles: []string{"site.yaml"}, Set: map[string]string{"a": "1"}},
+		Operations: []Operation{
+			{Name: "install", HelmInstall: &HelmInstallOp{}},
+			{Name: "upgrade", HelmUpgrade: &HelmUpgradeOp{Chart: "./v2", Set: map[string]string{"b": "2"}}},
+			{Name: "tests", HelmTest: &HelmTestOp{}},
+			{Name: "remote", HelmUpgrade: &HelmUpgradeOp{Chart: "oci://registry.example/web", Version: "3.0.0"}},
+		},
+	}
+	want := []ChartRef{
+		{Chart: "./v1", ValuesFiles: []string{"site.yaml"}, Set: map[string]string{"a": "1"}},
+		{Chart: "./v2", Set: map[string]string{"b": "2"}},
+		{Chart: "oci://registry.example/web", Version: "3.0.0"},
+	}
+	if got := d.Charts(); !reflect.DeepEqual(got, want) {
+		t.Fatalf("Charts() = %+v, want %+v", got, want)
 	}
 }

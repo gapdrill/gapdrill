@@ -296,3 +296,15 @@ func TestOfflineUpgradeAndRollback(t *testing.T) {
 		t.Fatalf("the upgrade should pass with the migration image shipped: %+v", fixed)
 	}
 }
+
+// The static check needs only Helm: it finds the demo's missing CronJob image
+// in seconds, before any cluster exists.
+func TestCheckFindsTheDemosMissingImageWithoutACluster(t *testing.T) {
+	code, out := cli(t, "check", "-f", filepath.Join(demoDir, "gapdrill.yaml"))
+	if code != 1 || !strings.Contains(out, "docker.io/library/busybox:1.37.0 · CronJob demo-cleanup") {
+		t.Fatalf("exit %d, want 1 and the CronJob's image:\n%s", code, out)
+	}
+	if code, out := cli(t, "check", "-f", filepath.Join(demoDir, "gapdrill-fixed.yaml")); code != 0 {
+		t.Fatalf("the fixed drill's bundle has every rendered image: exit %d\n%s", code, out)
+	}
+}

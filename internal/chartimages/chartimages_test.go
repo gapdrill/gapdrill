@@ -244,3 +244,18 @@ func TestArtifactHubAnnotationIsAFallback(t *testing.T) {
 		t.Errorf("helm.sh/images should win: %+v", c)
 	}
 }
+
+func TestFetchUsesTheChartOnDisk(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(dir, "charts", "web"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	got, err := Fetch(t.Context(), "", dir, "charts/web", "", t.TempDir())
+	if err != nil || got != filepath.Join(dir, "charts", "web") {
+		t.Fatalf("Fetch = %q, %v", got, err)
+	}
+	// A chart that isn't on disk needs Helm to pull it.
+	if _, err := Fetch(t.Context(), "", dir, "repo/web", "", t.TempDir()); err == nil {
+		t.Fatal("without helm, a remote chart can't be fetched")
+	}
+}

@@ -160,3 +160,24 @@ func exists(p string) bool {
 	_, err := os.Stat(p)
 	return err == nil
 }
+
+// ChartRef is a chart a drill installs or upgrades to.
+type ChartRef struct {
+	Chart, Version string
+	// ValuesFiles and Set are the values Helm uses with the chart.
+	ValuesFiles []string
+	Set         map[string]string
+}
+
+// Charts returns the release's chart and the chart of each helmUpgrade
+// operation, in order, each with its values. Relative paths are as written;
+// resolve them against Dir.
+func (d *Drill) Charts() []ChartRef {
+	refs := []ChartRef{{Chart: d.Release.Chart, ValuesFiles: d.Release.ValuesFiles, Set: d.Release.Set}}
+	for _, op := range d.Operations {
+		if up := op.HelmUpgrade; up != nil {
+			refs = append(refs, ChartRef{Chart: up.Chart, Version: up.Version, ValuesFiles: up.ValuesFiles, Set: up.Set})
+		}
+	}
+	return refs
+}

@@ -5,7 +5,7 @@ The design behind these milestones is in
 project is heading, and why, is in [docs/vision.md](docs/vision.md). Ideas
 that aren't scheduled yet are in [docs/ideas.md](docs/ideas.md).
 
-## v0.1: walking skeleton (current)
+## v0.1: walking skeleton
 
 - `gapdrill run`, `validate`, `cleanup` and `version`.
 - Isolation: bundle registry with no upstream fallback, NXDOMAIN DNS, egress
@@ -31,13 +31,15 @@ that aren't scheduled yet are in [docs/ideas.md](docs/ideas.md).
 - Learn mode: `--learn` lists every image the release pulled, marking the
   ones the bundle lacked ([design](docs/design/0003-learn-mode.md)).
 
-## v0.3: real bundles, Helm revisions and release gates
+## v0.3: shipped deliveries, Helm revisions and release gates
 
 - The GitHub Action compares each pull request run with the base branch's
   latest run. With `fail-on: new` it fails only on new findings and newly
   failing operations, and it can keep a pull request comment up to date.
 - Drill the shipped OCI image-layout tar and optionally pin its SHA-256
   ([archive input](docs/design/0005-oci-archives.md)).
+- Drill the shipped Zarf package
+  ([design](docs/design/0007-zarf-packages.md)).
 - Helm upgrade and rollback operations
   ([design](docs/design/0004-helm-revisions.md)).
 - Check a saved report against the release's required operations, isolation
@@ -45,20 +47,46 @@ that aren't scheduled yet are in [docs/ideas.md](docs/ideas.md).
 - A probe from a running pod's network namespace verifies pod egress
   directly, in strict and learn runs
   ([design](docs/design/0006-pod-egress-probe.md)).
-- Blocked connections attributed to the pods that made them.
 - Check the images a chart declares in `helm.sh/images` (HIP-0015) or
   `artifacthub.io/images` against the images its workloads used, and gate on
   it with `verify-report --require-declared-images`
   ([design](docs/design/0008-declared-chart-images.md)).
-- Drill the shipped Zarf package
-  ([design](docs/design/0007-zarf-packages.md)). Hauler stores are next.
+
+## v0.4: the whole site workflow, offline
+
+- **Helm offline too.** Run the Helm client inside the offline network, and
+  install the chart from the bundle registry as an OCI artifact, the way
+  sites deliver charts. Chart dependencies, remote values-schema references
+  and chart pulls from outside registries then fail as they would at the
+  site.
+- **Field tests.** Drill widely used CNCF charts every week, and check the
+  results by hand before reporting them upstream
+  ([test/field](test/field/README.md)).
+- **Any CI system.** A JUnit report next to `report.json`, for GitLab,
+  Jenkins, Azure DevOps and others.
+- **Faster runs.** Copy bundle images in parallel, and reuse an image cache
+  across runs.
+- A static pre-check comparing rendered images with the bundle, as a fast
+  first signal before the cluster run.
+
+## v0.5: evidence a site can trust
+
+- **Signed drill attestations.** An in-toto statement of what a drill
+  exercised (the chart, the bundle's digest, the operations and the isolation
+  evidence), which a release workflow signs with Sigstore and a site verifies
+  before it installs.
+- Hauler store input.
+- Blocked connections attributed to the pods that made them.
+- Restricted networks: proxies and allow-lists
+  ([idea 6](docs/ideas.md#6-restricted-networks-proxies-and-allow-lists)).
 - Operator workflows: apply manifests and wait for conditions.
 
-## v0.4: faster feedback
+## v0.6: more places to run
 
-- Static pre-check comparing rendered images with the bundle, as a fast first
-  signal before the cluster run.
+- Podman, and k3s through k3d, next to kind.
 - Multi-architecture runs.
+- Drills in an existing cluster
+  ([idea 11](docs/ideas.md#11-drills-in-an-existing-cluster)), after research.
 
 ## v1: stable
 

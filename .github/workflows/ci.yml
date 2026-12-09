@@ -13,7 +13,23 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  # A pull request that changes only documentation skips the build, test and
+  # lint jobs, and the gate below still passes, for that case only.
+  changes:
+    runs-on: ubuntu-24.04
+    outputs:
+      code: ${{ steps.diff.outputs.code }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - id: diff
+        run: bash .github/scripts/changes.sh
+
   test:
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
     name: test (Go ${{ matrix.go }})
     runs-on: ubuntu-24.04
     strategy:
@@ -30,6 +46,8 @@ jobs:
       - run: go build -o /dev/null ./cmd/gapdrill
 
   lint:
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -40,12 +58,14 @@ jobs:
         with:
           version: v2.15.0
       - name: Lint the GitHub Action's scripts
-        run: shellcheck action/*.sh
+        run: git ls-files -z '*.sh' | xargs -0 shellcheck
 
   # Builds the release in snapshot mode, so a broken release configuration
   # fails here rather than on a tag. Signing needs the release workflow's
   # identity, so it's skipped.
   snapshot:
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
     name: release snapshot
     runs-on: ubuntu-24.04
     steps:
@@ -77,14 +97,20 @@ jobs:
   # job it needs fails: GitHub counts a skipped required check as passing.
   ci-ok:
     if: always()
-    needs: [test, lint, snapshot]
+    needs: [changes, test, lint, snapshot]
     runs-on: ubuntu-24.04
     steps:
       - name: Require every job to pass
         env:
+          CODE: ${{ needs.changes.outputs.code }}
           RESULTS: ${{ join(needs.*.result, ' ') }}
         run: |
-          echo "results: $RESULTS"
+          echo "code changed: $CODE; results: $RESULTS"
           for result in $RESULTS; do
-            [ "$result" = success ] || exit 1
+            case $result in
+            success) ;;
+            # Skipped jobs are fine only for a documentation-only change.
+            skipped) [ "$CODE" = false ] || exit 1 ;;
+            *) exit 1 ;;
+            esac
           done

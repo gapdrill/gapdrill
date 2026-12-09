@@ -45,7 +45,7 @@ jq -n --arg name "$NAME" --arg chart "$CHART" --arg version "$version" --arg rep
   --argjson learnExit "$learn" --argjson strictExit "$strict" \
   --argjson learn "$(report learn)" --argjson strict "$(report strict)" '
   def lookups(r): [r.operations[]?.findings[]?, r.unattributedFindings[]?]
-    | map(select(.kind == "network-lookup") | .host) | unique;
+    | map(select(.kind == "network-lookup") | {host, workload: (.pod.owner // "an unknown workload")});
   {
     name: $name, chart: $chart, version: $version, repo: $repo,
     strict: {
@@ -57,7 +57,8 @@ jq -n --arg name "$NAME" --arg chart "$CHART" --arg version "$version" --arg rep
       exit: $learnExit, verdict: ($learn.verdict // "missing"),
       imagesPulled: ([$learn.learnedImages[]?] | length)
     },
-    hosts: (lookups($strict) + lookups($learn) | unique),
+    hosts: (lookups($strict) + lookups($learn) | group_by(.host)
+      | map({host: .[0].host, workloads: (map(.workload) | unique)})),
     images: ($learn.chartImages // null)
   }' >"$out/summary.json"
 echo "Strict verdict: $(jq -r .strict.verdict "$out/summary.json")"

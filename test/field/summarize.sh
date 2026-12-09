@@ -24,18 +24,22 @@ def offline:
   if .strict.verdict == "passed" then "✓ works"
   elif .strict.verdict == "failed" then "✗ \(.strict.failed | length) failed"
   else "⚠ couldn't run" end;
-def hosts: if (.hosts | length) == 0 then "none" else (.hosts | join(", ")) end;
+def hosts: if (.hosts | length) == 0 then "none" else ([.hosts[].host] | join(", ")) end;
 "| \(.name) | \(.version) | \(offline) | \(hosts) | \(.images.used // [] | length) | \(annotation) |"
 JQ
 )
 details=$(
   cat <<'JQ'
-select(.strict.verdict != "passed" or ((.images.undeclared // []) | length) > 0 or (.hosts | length) > 0)
+select(.strict.verdict != "passed" or ((.images.undeclared // []) | length) > 0 or ((.images.notUsed // []) | length) > 0 or (.hosts | length) > 0)
 | "## \(.name) \(.version)\n",
   (if .strict.error != "" then "- The strict drill couldn't run: \(.strict.error)" else empty end),
   (.strict.failed[] | "- `\(.name)` failed: \(.summary)"),
-  (.hosts[] | "- Looked up `\(.)`, which doesn't resolve offline."),
-  ((.images.undeclared // [])[] | "- The image annotation misses `\(.image)`, used by \(.workloads | join(", "))."),
+  (.strict.verdict as $v | .hosts[] | "- \(.workloads | join(", ")) looked up `\(.host)`, which doesn't resolve offline\(if $v == "passed" then "; the release tolerated it" else "" end)."),
+  (if .images == null then empty
+   elif (.images.annotated | not) then "- Declares no image annotation (`helm.sh/images` or `artifacthub.io/images`); the learn run's `chart-images.yaml` has one for its \(.images.used // [] | length) images."
+   else ((.images.undeclared // [])[] | "- The image annotation misses `\(.image)`, used by \(.workloads | join(", "))."),
+        ((.images.notUsed // [])[] | "- The image annotation lists `\(.)`, which no workload used during the drill.")
+   end),
   ""
 JQ
 )

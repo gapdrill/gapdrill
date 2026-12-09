@@ -164,6 +164,30 @@ func Validate(ctx context.Context, path, archiveDigest string) (*spec.Drill, []m
 	return d, images, err
 }
 
+// LoadBundle returns the drill's bundle images, checking an archive or
+// package and its digest the way a run does, without starting anything.
+func LoadBundle(ctx context.Context, d *spec.Drill, suppliedDigest string) ([]mirror.Image, error) {
+	images, archive, err := loadBundle(ctx, d, suppliedDigest)
+	if archive != nil {
+		archive.Close()
+	}
+	return images, err
+}
+
+// KubeVersion returns the Kubernetes version the drill's cluster runs: the
+// tag of its node image.
+func KubeVersion(d *spec.Drill) string {
+	image := d.Cluster.NodeImage
+	if image == "" {
+		image = defaults.Image
+	}
+	image, _, _ = strings.Cut(image, "@")
+	if i := strings.LastIndex(image, ":"); i > strings.LastIndex(image, "/") {
+		return image[i+1:]
+	}
+	return ""
+}
+
 func loadBundle(ctx context.Context, d *spec.Drill, suppliedDigest string) ([]mirror.Image, *registry.Archive, error) {
 	digest, err := d.Bundle.ExpectedArchiveDigest(suppliedDigest)
 	if err != nil {

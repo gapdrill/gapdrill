@@ -84,6 +84,16 @@ release creates at runtime) and runs the chart's tests if it has any. Add
 
 Learn mode and `gapdrill compare` require v0.2.0 or later.
 
+Before a drill, `gapdrill check` renders the chart and compares the images
+it names with the bundle and with the chart's image annotation. It needs Helm
+but no Docker, and takes seconds, so it fits every pull request:
+
+```sh
+gapdrill check --chart ./charts/my-chart --images images.txt
+```
+
+It can't see images chosen at runtime or network calls; the drill does.
+
 Not sure what belongs in the bundle? A learn run lets the nodes pull images
 the bundle lacks from their registries (the pods stay offline), then writes
 every image the release pulled to `gapdrill-report/images.learned.txt`, with

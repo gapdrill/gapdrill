@@ -59,7 +59,7 @@ the operations users depend on and reports which ones fail, and why.`,
 		SilenceUsage:  true,
 		SilenceErrors: true,
 	}
-	root.AddCommand(newRun(stdout, stderr), newInit(stdout), newCompare(stdout), newVerifyReport(stdout), newValidate(stdout), newCleanup(stdout), newVersion(stdout))
+	root.AddCommand(newRun(stdout, stderr), newCheck(stdout), newInit(stdout), newCompare(stdout), newVerifyReport(stdout), newValidate(stdout), newCleanup(stdout), newVersion(stdout))
 	return root
 }
 

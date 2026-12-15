@@ -74,10 +74,11 @@ that aren't scheduled yet are in [docs/ideas.md](docs/ideas.md).
 
 ## v0.5: evidence a site can trust
 
-- **Signed drill attestations.** An in-toto statement of what a drill
-  exercised (the chart, the bundle's digest, the operations and the isolation
-  evidence), which a release workflow signs with Sigstore and a site verifies
-  before it installs.
+- **Attestations a site verifies offline.** `gapdrill attest` writes an
+  in-toto predicate of the drill's evidence about the exact delivery, the
+  Action signs it with Sigstore, and a disconnected site verifies it with
+  `gh attestation verify` and no network
+  ([design](docs/design/0010-offline-attestations.md)).
 - Hauler store input.
 - Blocked connections attributed to the pods that made them.
 - Restricted networks: proxies and allow-lists

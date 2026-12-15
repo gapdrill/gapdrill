@@ -64,6 +64,7 @@ host; only the cluster is offline.
 | The user wants to... | Do this |
 |---|---|
 | Get a fast first answer, no Docker needed (v0.4.0+) | `gapdrill check --chart CHART --images images.txt`: compares rendered images with the bundle in seconds; exit 1 names the missing ones |
+| Check the images optional features need (v0.5.0+) | `gapdrill check --chart CHART --images images.txt --configurations pairwise`: flips each feature switch and covers every pair of settings; names the setting that brings in each image and the combinations that don't render |
 | Know whether a chart works offline | `gapdrill run --chart CHART --images images.txt` |
 | Build or check the bundle's image list | A learn run (`--learn`), then a strict run with the learned list |
 | Test more than the install, CronJobs and tests | `gapdrill init`, edit `gapdrill.yaml`, `gapdrill validate`, `gapdrill run` |

@@ -32,7 +32,7 @@ changes the drill or report formats or how isolation works.
 | 15 | [Signature policies offline](#15-signature-policies-offline) | Prove | L | Proposed |
 | 16 | [Offline-only failures: a control run](#16-offline-only-failures-a-control-run) | Explain and fix | M | Proposed |
 | 17 | [The smallest allow-list](#17-the-smallest-allow-list) | Prove | M–L | Proposed |
-| 18 | [Every configuration a customer can choose](#18-every-configuration-a-customer-can-choose) | Prove | M | Proposed |
+| 18 | [Every configuration a customer can choose](#18-every-configuration-a-customer-can-choose) | Prove | M | Ships in v0.5 |
 | 19 | [Offline lifetime](#19-offline-lifetime) | Prove | M | Ships in v0.4 |
 
 "Next up" marks the ideas that matter most for adoption: they remove setup,
@@ -369,6 +369,10 @@ setting that needs each image, for example "`metrics.enabled=true` needs
 with the reason each image is in it.
 
 **Effort.** M with `check`; more with drills.
+
+**Status.** `gapdrill check --configurations pairwise` ships in v0.5. It also
+isolates the switch combinations a chart can't render and covers the pairs
+around them ([design](design/0011-configuration-coverage.md)).
 
 ## 19. Offline lifetime
 

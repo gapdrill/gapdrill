@@ -21,6 +21,7 @@ func newCheck(stdout io.Writer) *cobra.Command {
 	var auto autoFlags
 	var path string
 	var asJSON, declared bool
+	var configurations string
 	cmd := &cobra.Command{
 		Use:   "check",
 		Short: "Compare the images a chart renders with the bundle, in seconds and without a cluster",
@@ -35,12 +36,22 @@ create, or network calls: run the drill for those.
 
 The drill comes from a drill file (--file), or from flags when --chart is set.
 
+With --configurations pairwise, it also renders the charts under other
+settings of their feature switches (boolean "enabled" values and dependency
+conditions). First it flips each switch on its own, which shows the setting
+that brings each new image in and finds settings that don't render alone,
+such as an ingress without a host; those stay at their defaults. Then it
+renders a covering array of the rest: every pair of their settings occurs in
+some configuration, in far fewer configurations than all combinations. Every
+image any configuration renders is checked against the bundle.
+
 Exit codes: 0 every rendered image is in the bundle; 1 a rendered image isn't,
 or, with --require-declared-images, the annotation is missing or incomplete;
 2 the chart couldn't be rendered; 3 invalid input.`,
 		Example: `  gapdrill check                                       # reads ./gapdrill.yaml
   gapdrill check --chart ./charts/web --images images.txt
-  gapdrill check --chart ./charts/web --zarf-package zarf-package-web-amd64-1.0.0.tar.zst --json`,
+  gapdrill check --chart ./charts/web --zarf-package zarf-package-web-amd64-1.0.0.tar.zst --json
+  gapdrill check --configurations pairwise             # also the images optional features need`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			var d *spec.Drill
@@ -70,7 +81,16 @@ or, with --require-declared-images, the annotation is missing or incomplete;
 			if err != nil {
 				return errors.New("helm isn't on PATH; the check renders the chart with it")
 			}
-			res, err := check.Run(cmd.Context(), check.Input{Drill: d, Bundle: images, HelmBin: helmBin, KubeVersion: runner.KubeVersion(d)})
+			in := check.Input{Drill: d, Bundle: images, HelmBin: helmBin, KubeVersion: runner.KubeVersion(d)}
+			var res *check.Result
+			switch configurations {
+			case "default":
+				res, err = check.Run(cmd.Context(), in)
+			case "pairwise":
+				res, err = check.RunPairwise(cmd.Context(), in)
+			default:
+				return fmt.Errorf("--configurations must be default or pairwise, not %q", configurations)
+			}
 			if err != nil {
 				fmt.Fprintf(stdout, "The check couldn't run: %v\n", err)
 				return exitError{runner.ExitError}
@@ -95,6 +115,7 @@ or, with --require-declared-images, the annotation is missing or incomplete;
 	f := cmd.Flags()
 	f.StringVarP(&path, "file", "f", "gapdrill.yaml", "drill file")
 	f.BoolVar(&asJSON, "json", false, "print the result as JSON")
+	f.StringVar(&configurations, "configurations", "default", "default renders the drill's values; pairwise also renders each feature switch flipped and configurations that cover every pair of switch settings")
 	f.BoolVar(&declared, "require-declared-images", false, "also fail when the chart's image annotation is missing or doesn't list every rendered image")
 	return cmd
 }

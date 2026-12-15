@@ -94,6 +94,27 @@ gapdrill check --chart ./charts/my-chart --images images.txt
 
 It can't see images chosen at runtime or network calls; the drill does.
 
+Customers turn features on, and features bring images. From v0.5.0,
+`--configurations pairwise` also renders the chart with each feature switch
+flipped and with every pair of switch settings, in N+2 configurations or a few
+more rather than 2^N. It names the setting that brings in each image, and the
+combinations the chart can't render:
+
+```sh
+gapdrill check --chart ./charts/my-chart --images images.txt --configurations pairwise
+```
+
+```text
+Configuration coverage: 25 feature switches, 28 configurations, 27 rendered: each switch flipped on its own, then every pair of settings of the 25 that render.
+  1199 of the 1200 pairs of settings rendered.
+  - memcached.auth.enabled=true and memcached.enabled=true don't render together: …
+  Images only some configurations render:
+  - registry-1.docker.io/bitnami/apache-exporter:latest · needs metrics.enabled=true · not in the bundle
+  - registry-1.docker.io/bitnami/memcached:latest · needs memcached.enabled=true · not in the bundle
+```
+
+[Design](docs/design/0011-configuration-coverage.md)
+
 Not sure what belongs in the bundle? A learn run lets the nodes pull images
 the bundle lacks from their registries (the pods stay offline), then writes
 every image the release pulled to `gapdrill-report/images.learned.txt`, with

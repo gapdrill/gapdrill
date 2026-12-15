@@ -79,6 +79,11 @@ that aren't scheduled yet are in [docs/ideas.md](docs/ideas.md).
   Action signs it with Sigstore, and a disconnected site verifies it with
   `gh attestation verify` and no network
   ([design](docs/design/0010-offline-attestations.md)).
+- **Every configuration a customer can choose.** `gapdrill check
+  --configurations pairwise` flips each feature switch and covers every pair
+  of switch settings, isolates the combinations a chart can't render, and
+  names the setting that brings in each image
+  ([design](docs/design/0011-configuration-coverage.md)).
 - Hauler store input.
 - Blocked connections attributed to the pods that made them.
 - Restricted networks: proxies and allow-lists

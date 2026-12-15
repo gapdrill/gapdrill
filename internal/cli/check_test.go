@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -152,4 +153,136 @@ func mustGetwd(t *testing.T) string {
 		t.Fatal(err)
 	}
 	return dir
+}
+
+func TestCheckPairwiseConfigurations(t *testing.T) {
+	t.Chdir(t.TempDir())
+	bin, dir := t.TempDir(), t.TempDir()
+	write := func(path, content string) {
+		t.Helper()
+		if err := os.WriteFile(path, []byte(content), 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write(filepath.Join(dir, "values.yaml"), "metrics:\n  enabled: false\ningress:\n  enabled: false\nredis:\n  enabled: false\n")
+	write(filepath.Join(dir, "chart.yaml"), "name: web\ndependencies:\n  - name: redis\n    condition: redis.enabled\n")
+	write(filepath.Join(dir, "web.yaml"), checkManifests)
+	// A helm that renders an exporter only with metrics, Redis only with its
+	// condition, a Redis exporter only with both, and fails to render an
+	// ingress without a host.
+	write(filepath.Join(bin, "helm"), `#!/bin/sh
+case "$1 $2" in
+"show values") cat "$FAKE/values.yaml"; exit 0 ;;
+"show chart") cat "$FAKE/chart.yaml"; exit 0 ;;
+esac
+[ "$1" = template ] || exit 0
+case " $* " in *" ingress.enabled=true "*) echo "Error: ingress.host is required" >&2; exit 1 ;; esac
+cat "$FAKE/web.yaml"
+case " $* " in *" metrics.enabled=true "*) printf -- '---\nkind: Deployment\nmetadata: {name: exporter}\nspec: {template: {spec: {containers: [{name: e, image: quay.io/acme/exporter:2}]}}}\n' ;; esac
+case " $* " in *" redis.enabled=true "*) printf -- '---\nkind: StatefulSet\nmetadata: {name: redis}\nspec: {template: {spec: {containers: [{name: r, image: redis:7}]}}}\n' ;; esac
+case " $* " in *" metrics.enabled=true "*" redis.enabled=true "*) printf -- '---\nkind: Deployment\nmetadata: {name: redis-metrics}\nspec: {template: {spec: {containers: [{name: m, image: oliver006/redis_exporter:v1}]}}}\n' ;; esac
+`)
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	t.Setenv("FAKE", dir)
+	writeFile(t, "web/Chart.yaml", "apiVersion: v2\nname: web\nversion: 1.0.0\n")
+	writeFile(t, "images.txt", "ghcr.io/acme/migrate:1\nghcr.io/acme/web:1\nbusybox:1.37.0\nredis:7\n")
+
+	// The default configuration's images are all in the bundle.
+	if code, out, _ := execute(t, "check", "--chart", "./web", "--images", "images.txt"); code != runner.ExitPassed {
+		t.Fatalf("default configuration: exit %d\n%s", code, out)
+	}
+	code, out, stderr := execute(t, "check", "--chart", "./web", "--images", "images.txt", "--configurations", "pairwise")
+	if code != runner.ExitFailed {
+		t.Fatalf("an image only metrics needs is missing: exit %d\n%s%s", code, out, stderr)
+	}
+	for _, want := range []string{
+		"1 chart rendered · 5 workloads · 6 images · 4 bundle images",
+		"Configuration coverage: 3 feature switches, 4 configurations, 3 rendered: each switch flipped on its own, then every pair of settings of the 2 that render.\n  4 of the 4 pairs of settings rendered.",
+		"ingress.enabled=true doesn't render on its own, so it stays at its default: render chart ./web: helm template: Error: ingress.host is required",
+		"quay.io/acme/exporter:2 · needs metrics.enabled=true · not in the bundle",
+		"docker.io/library/redis:7 · needs redis.enabled=true · in the bundle",
+		"docker.io/oliver006/redis_exporter:v1 · needs a combination of settings, such as metrics.enabled=true, redis.enabled=true · not in the bundle",
+		"✗ 2 rendered images aren't in the bundle:\n  - docker.io/oliver006/redis_exporter:v1 · Deployment redis-metrics\n  - quay.io/acme/exporter:2 · Deployment exporter",
+	} {
+		if !strings.Contains(out, want) {
+			t.Errorf("output lacks %q:\n%s", want, out)
+		}
+	}
+
+	if n := strings.Count(out, "ingress.host is required"); n != 1 {
+		t.Errorf("the ingress's render error is reported %d times", n)
+	}
+
+	_, out, _ = execute(t, "check", "--chart", "./web", "--images", "images.txt", "--configurations", "pairwise", "--json")
+	var res check.Result
+	if err := json.Unmarshal([]byte(out), &res); err != nil || res.Coverage == nil || len(res.Coverage.Dependent) != 3 || len(res.Coverage.Switches) != 3 {
+		t.Fatalf("--json: %+v, %v\n%s", res.Coverage, err, out)
+	}
+	if ex := res.Coverage.Excluded; len(ex) != 1 || ex[0].Setting != "ingress.enabled=true" {
+		t.Errorf("excluded: %+v", ex)
+	}
+	// The default and single configurations cover three of the four pairs
+	// of the two switches that render; one more configuration, which leaves
+	// the ingress at its default, covers the fourth.
+	if c := res.Coverage; c.Pairs != 4 || c.Covered != 4 || len(c.Configurations) != 4 {
+		t.Errorf("%d of %d pairs in %d configurations", c.Covered, c.Pairs, len(c.Configurations))
+	}
+	if cfg := res.Coverage.Configurations[3]; cfg.Kind != "pairwise" || cfg.Error != "" ||
+		!reflect.DeepEqual(cfg.Settings, map[string]bool{"metrics.enabled": true, "redis.enabled": true}) {
+		t.Errorf("pairwise configuration: %+v", cfg)
+	}
+	if code, _, stderr := execute(t, "check", "--chart", "./web", "--images", "images.txt", "--configurations", "all"); code != runner.ExitUsage || !strings.Contains(stderr, "default or pairwise") {
+		t.Errorf("an unknown --configurations: exit %d, %s", code, stderr)
+	}
+}
+
+// A switch only the upgrade's chart has is covered too: the site's settings
+// carry through the upgrade.
+func TestCheckPairwiseCoversUpgradeCharts(t *testing.T) {
+	t.Chdir(t.TempDir())
+	bin := t.TempDir()
+	if err := os.WriteFile(filepath.Join(bin, "helm"), []byte(`#!/bin/sh
+case "$1 $2" in
+"show values") cat "$3/values.yaml"; exit 0 ;;
+"show chart") cat "$3/Chart.yaml"; exit 0 ;;
+esac
+[ "$1" = template ] || exit 0
+printf 'kind: Deployment\nmetadata: {name: web}\nspec: {template: {spec: {containers: [{name: w, image: busybox:1.37.0}]}}}\n'
+case "$3 $* " in */v2\ *" tracing.enabled=true "*) printf -- '---\nkind: DaemonSet\nmetadata: {name: agent}\nspec: {template: {spec: {containers: [{name: a, image: jaegertracing/jaeger-agent:1}]}}}\n' ;; esac
+`), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	writeFile(t, "v1/Chart.yaml", "apiVersion: v2\nname: web\nversion: 1.0.0\n")
+	writeFile(t, "v1/values.yaml", "metrics:\n  enabled: false\n")
+	writeFile(t, "v2/Chart.yaml", "apiVersion: v2\nname: web\nversion: 2.0.0\n")
+	writeFile(t, "v2/values.yaml", "metrics:\n  enabled: true\ntracing:\n  enabled: false\n")
+	writeFile(t, "images.txt", "busybox:1.37.0\n")
+	writeFile(t, "gapdrill.yaml", `apiVersion: gapdrill/v1alpha1
+kind: Drill
+metadata: {name: upgrade}
+bundle: {imagesFile: images.txt}
+cluster: {nodeImage: "kindest/node:v1.35.2"}
+release: {chart: ./v1, name: web, namespace: site}
+operations:
+  - {name: install, helmInstall: {}}
+  - {name: upgrade, helmUpgrade: {chart: ./v2}}
+`)
+	code, out, stderr := execute(t, "check", "--configurations", "pairwise", "--json")
+	var res check.Result
+	if err := json.Unmarshal([]byte(out), &res); err != nil || code != runner.ExitFailed || res.Coverage == nil {
+		t.Fatalf("exit %d, %v\n%s%s", code, err, out, stderr)
+	}
+	if got := res.Coverage.Switches; !reflect.DeepEqual(got, []string{"metrics.enabled", "tracing.enabled"}) {
+		t.Errorf("switches: %v", got)
+	}
+	// metrics.enabled defaults to false in the release chart, the first to
+	// have it, so true is the setting flipped on its own.
+	if cfg := res.Coverage.Configurations[0]; cfg.Kind != "single" || !reflect.DeepEqual(cfg.Settings, map[string]bool{"metrics.enabled": true}) {
+		t.Errorf("first configuration: %+v", cfg)
+	}
+	dep := res.Coverage.Dependent
+	if len(dep) != 1 || dep[0].Image != "docker.io/jaegertracing/jaeger-agent:1" || !reflect.DeepEqual(dep[0].Needs, []string{"tracing.enabled=true"}) || dep[0].InBundle {
+		t.Errorf("dependent: %+v", dep)
+	}
 }

@@ -60,6 +60,8 @@ commit SHAs), and follow the same convention.
 | `compare` | `true` | v0.3.0+. On pull requests, compare with the base branch's latest run (needs `actions: read`) |
 | `comment` | `false` | v0.3.0+. Also keep a pull request comment with the comparison up to date (needs `pull-requests: write`) |
 | `fail-on` | `any` | v0.3.0+. `new` fails a compared pull request only on new findings and newly failing operations |
+| `attest` | `false` | v0.5.0+. After a passed drill, sign an in-toto attestation that the delivery passed it (actions/attest, Sigstore); needs `id-token: write` and `attestations: write` |
+| `attest-subject` | | v0.5.0+. The file the attestation is about; an archive or package drill defaults to it, an image list drill needs it |
 
 ## Outputs
 
@@ -69,6 +71,8 @@ commit SHAs), and follow the same convention.
 | `exit-code` | The exit code of `gapdrill run` |
 | `report` | The path to `report.json` |
 | `new-findings` | v0.3.0+. `true` or `false` when the run was compared, and empty otherwise |
+| `attestation-bundle` | v0.5.0+. Path to the signed attestation's Sigstore bundle, with `attest` |
+| `attestation-url` | v0.5.0+. The attestation on GitHub, with `attest` |
 
 To act on the outputs in a later step, give the action an `id`, add
 `continue-on-error: true`, and read `steps.<id>.outputs.verdict`.

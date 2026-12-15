@@ -80,6 +80,11 @@ jobs:
     if: needs.changes.outputs.code == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 30
+    permissions:
+      contents: read
+      actions: read
+      id-token: write     # sign the offline drill attestation
+      attestations: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -105,6 +110,24 @@ jobs:
           drill: examples/demo/gapdrill-fixed.yaml
           report-dir: fixed-report
           artifact-name: demo-fixed-report
+          # Pull requests from forks get no token to sign with.
+          attest: ${{ github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository }}
+          attest-subject: examples/demo/gapdrill-fixed.yaml
+      - name: Verify the attestation with the network cut off, as a site would
+        if: steps.fixed.outputs.attestation-bundle != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BUNDLE: ${{ steps.fixed.outputs.attestation-bundle }}
+          PREDICATE_TYPE: https://github.com/gapdrill/gapdrill/blob/main/docs/attestation/offline-drill-v1.md
+        run: |
+          # Online, once: the trust root a site carries in with the delivery.
+          gh attestation trusted-root >trusted_root.jsonl
+          # Offline: a network namespace with nothing but loopback.
+          sudo --preserve-env=GH_TOKEN unshare --net -- "$(command -v gh)" attestation verify \
+            examples/demo/gapdrill-fixed.yaml --repo "$GITHUB_REPOSITORY" \
+            --bundle "$BUNDLE" --custom-trusted-root trusted_root.jsonl \
+            --predicate-type "$PREDICATE_TYPE" \
+            --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/e2e.yml"
       - name: Check the action's outputs
         env:
           BROKEN: ${{ steps.broken.outputs.verdict }}

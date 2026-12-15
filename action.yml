@@ -44,6 +44,19 @@ inputs:
       compared, fail only on findings the base branch's run didn't have, so a
       change that leaves a known problem alone can pass.
     default: any
+  attest:
+    description: >-
+      After a passed drill, sign an in-toto attestation that the delivery
+      passed it, with actions/attest (Sigstore), and keep the bundle with the
+      report. A disconnected site can verify it without the internet. Needs
+      id-token: write and attestations: write.
+    default: "false"
+  attest-subject:
+    description: >-
+      The file the attestation is about, such as the Zarf package, OCI archive
+      or image list you ship. An archive or package drill defaults to the
+      archive it tested; an image list drill needs this.
+    default: ""
 
 outputs:
   verdict:
@@ -58,6 +71,12 @@ outputs:
   new-findings:
     description: true or false when the run was compared with the base branch's; empty otherwise.
     value: ${{ steps.run.outputs.new-findings }}
+  attestation-bundle:
+    description: Path to the signed attestation's Sigstore bundle, with attest; empty otherwise.
+    value: ${{ steps.attest-keep.outputs.bundle }}
+  attestation-url:
+    description: URL of the attestation on GitHub, with attest; empty otherwise.
+    value: ${{ steps.attest-sign.outputs.attestation-url }}
 
 runs:
   using: composite
@@ -95,6 +114,35 @@ runs:
         ARTIFACT_NAME: ${{ inputs.artifact-name }}
         GH_TOKEN: ${{ github.token }}
       run: bash "$GITHUB_ACTION_PATH/action/run.sh"
+
+    - name: Prepare the offline drill attestation
+      id: attest-prepare
+      if: inputs.attest == 'true' && steps.run.outputs.verdict == 'passed'
+      shell: bash
+      env:
+        REPORT_DIR: ${{ inputs.report-dir }}
+        SUBJECT: ${{ inputs.attest-subject }}
+      run: bash "$GITHUB_ACTION_PATH/action/attest.sh"
+
+    - name: Sign the offline drill attestation
+      id: attest-sign
+      if: steps.attest-prepare.outcome == 'success'
+      uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+      with:
+        subject-checksums: ${{ steps.attest-prepare.outputs.checksums }}
+        predicate-type: ${{ steps.attest-prepare.outputs.predicate-type }}
+        predicate-path: ${{ steps.attest-prepare.outputs.predicate }}
+
+    - name: Keep the attestation with the report
+      id: attest-keep
+      if: steps.attest-sign.outcome == 'success'
+      shell: bash
+      env:
+        BUNDLE: ${{ steps.attest-sign.outputs.bundle-path }}
+        REPORT_DIR: ${{ inputs.report-dir }}
+      run: |
+        cp "$BUNDLE" "$REPORT_DIR/offline-drill.sigstore.json"
+        echo "bundle=$REPORT_DIR/offline-drill.sigstore.json" >>"$GITHUB_OUTPUT"
 
     - name: Upload the report
       if: always() && inputs.upload-report == 'true'

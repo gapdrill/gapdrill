@@ -348,6 +348,36 @@ gapdrill verify-report gapdrill-report/report.json --min-offline-lifetime 730d
 
 [Design](docs/design/0009-offline-lifetime.md)
 
+## Prove it to the site, offline
+
+A site that receives your delivery can't see your CI, and often has no
+internet. `gapdrill attest` turns a passed strict drill into an in-toto
+attestation about the exact delivery that was drilled. The site can verify
+it with Sigstore, without the internet.
+
+In CI, sign it with the Action (it needs `id-token: write` and
+`attestations: write`):
+
+```yaml
+      - uses: gapdrill/gapdrill@v0.5.0
+        with:
+          drill: gapdrill.yaml
+          attest: true
+          attest-subject: zarf-package-web-amd64-1.0.0.tar.zst
+```
+
+At the site, with the trust root saved at a connected staging point
+(`gh attestation trusted-root > trusted_root.jsonl`):
+
+```sh
+gh attestation verify zarf-package-web-amd64-1.0.0.tar.zst --repo OWNER/REPO \
+  --bundle offline-drill.sigstore.json --custom-trusted-root trusted_root.jsonl \
+  --predicate-type https://github.com/gapdrill/gapdrill/blob/main/docs/attestation/offline-drill-v1.md
+```
+
+[Predicate](docs/attestation/offline-drill-v1.md) ·
+[design](docs/design/0010-offline-attestations.md)
+
 ## Gate a release on a saved report
 
 A chart with no Helm test hooks can pass a drill with its test step skipped.

@@ -101,7 +101,7 @@ func (r *run) isolate(ctx context.Context) error {
 	nodes := r.cluster.Nodes()
 
 	files := mirror.HostsFiles(r.registry.NodeAddr, r.registries())
-	if r.o.Learn {
+	if r.o.Learn || r.o.online {
 		files = mirror.LearnHostsFiles(r.registry.NodeAddr, r.registries())
 	}
 	for _, node := range nodes {
@@ -111,10 +111,26 @@ func (r *run) isolate(ctx context.Context) error {
 			}
 		}
 	}
-	if r.o.Learn {
+	if r.o.Learn || r.o.online {
 		r.p.detail("containerd on %d node%s asks the bundle registry at %s first, then the image's own registry", len(nodes), plural(len(nodes)), r.registry.NodeAddr)
 	} else {
 		r.p.detail("containerd on %d node%s pulls only from the bundle registry at %s", len(nodes), plural(len(nodes)), r.registry.NodeAddr)
+	}
+	if r.o.online {
+		// The control run differs from the drill in one thing: the network.
+		// Without it, every failure would look like one that fails online.
+		r.iso.Online, r.iso.ProbeURL = true, r.o.ProbeURL
+		reachable, err := lockdown.Reachable(ctx, r.cluster, nodes[0], r.o.ProbeURL)
+		if err != nil {
+			return fmt.Errorf("the control run couldn't probe %s: %w", r.o.ProbeURL, err)
+		}
+		if !reachable {
+			return fmt.Errorf("the control run can't reach %s, so it can't tell offline failures from others", r.o.ProbeURL)
+		}
+		r.iso.ReachableBefore = true
+		r.isolatedAt = time.Now()
+		r.p.detail("control run: %s is reachable; no egress rules, and names outside the cluster resolve", r.o.ProbeURL)
+		return nil
 	}
 
 	if out, err := r.cluster.Exec(ctx, nodes[0], "cat", "/etc/resolv.conf"); err == nil {
@@ -217,6 +233,9 @@ func (r *run) offlineDNS(ctx context.Context) error {
 
 // verify proves the nodes can no longer reach the probe URL.
 func (r *run) verify(ctx context.Context) error {
+	if r.o.online {
+		return nil // nothing was cut off
+	}
 	if r.o.Learn {
 		// The nodes are online on purpose, so containerd can pull what the
 		// bundle lacks. Only the pod check below applies.

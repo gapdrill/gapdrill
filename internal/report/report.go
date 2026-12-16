@@ -63,6 +63,9 @@ type Report struct {
 	// certificate it created expires and nothing can renew it, when the drill
 	// ran.
 	OfflineLifetime *OfflineLifetime `json:"offlineLifetime,omitempty"`
+	// Control is what an online control run showed about the operations
+	// that failed, with --control.
+	Control *Control `json:"control,omitempty"`
 }
 
 // Environment describes where the drill ran.
@@ -110,6 +113,8 @@ type Isolation struct {
 	// Learn is true for a learn run: the pods were offline, but the nodes
 	// could pull images the bundle lacked from their registries.
 	Learn bool `json:"learn,omitempty"`
+	// Online is true for an online control run: nothing was cut off.
+	Online bool `json:"online,omitempty"`
 }
 
 // Operation is one operation's result.

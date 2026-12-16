@@ -67,6 +67,12 @@ type Options struct {
 	// registries, keeping the pods offline, and lists every image the
 	// release pulled in images.learned.txt.
 	Learn bool
+	// Control runs the drill again when it fails, on a fresh cluster that
+	// can reach the internet, and reports which failures happen only
+	// offline. Its report goes to the control directory of the report.
+	Control bool
+	// online runs the drill without cutting anything off: the control run.
+	online bool
 	// Stdout receives the final summary; Stderr receives progress.
 	Stdout, Stderr io.Writer
 }
@@ -109,8 +115,19 @@ type run struct {
 	lifetime *report.OfflineLifetime
 }
 
+// controlDir is where an online control run writes its report, inside the
+// report directory.
+const controlDir = "control"
+
 // Run runs a drill and returns the process exit code.
 func Run(ctx context.Context, o Options) int {
+	_, code := execute(ctx, o)
+	return code
+}
+
+// execute runs a drill and returns its report, nil if the drill couldn't be
+// loaded, and the process exit code.
+func execute(ctx context.Context, o Options) (*report.Report, int) {
 	if o.ProbeURL == "" {
 		o.ProbeURL = DefaultProbeURL
 	}
@@ -124,9 +141,9 @@ func Run(ctx context.Context, o Options) int {
 	if err != nil {
 		r.p.errorf("%v", err)
 		if runCtx.Err() != nil {
-			return ExitError
+			return nil, ExitError
 		}
-		return ExitUsage
+		return nil, ExitUsage
 	}
 	r.p.header(r.drill, len(r.images))
 
@@ -138,22 +155,43 @@ func Run(ctx context.Context, o Options) int {
 
 	r.collect()
 	rep := r.buildReport(harnessErr)
-	paths, writeErr := r.writeReport(rep)
+	// The cluster goes first, so a control run never doubles what the
+	// machine holds.
 	r.teardown()
+	if o.Control && rep.Verdict == report.Failed {
+		rep.Control = r.control(ctx, rep)
+	}
+	paths, writeErr := r.writeReport(rep)
 
 	r.p.summary(o.Stdout, rep, paths)
 	if writeErr != nil {
 		r.p.errorf("write report: %v", writeErr)
-		return ExitError
+		return rep, ExitError
 	}
 	switch rep.Verdict {
 	case report.Passed:
-		return ExitPassed
+		return rep, ExitPassed
 	case report.Failed:
-		return ExitFailed
+		return rep, ExitFailed
 	default:
-		return ExitError
+		return rep, ExitError
 	}
+}
+
+// control runs the drill again on a fresh cluster that can reach the
+// internet, and classifies the operations that failed offline by how they
+// did online.
+func (r *run) control(ctx context.Context, offline *report.Report) *report.Control {
+	o := r.o
+	o.Control, o.online, o.Keep = false, true, false
+	o.ReportDir = filepath.Join(r.o.ReportDir, controlDir)
+	o.Stdout = io.Discard
+	r.p.printf("\nOnline control run: the drill failed offline, so it runs again on a fresh cluster that can reach the internet.\n")
+	online, _ := execute(ctx, o)
+	if online == nil {
+		online = &report.Report{Verdict: report.Errored, Error: "the drill couldn't be loaded again"}
+	}
+	return report.CompareControl(offline, online, controlDir+"/report.json")
 }
 
 // Validate checks the drill and its image source without starting a cluster.
@@ -393,7 +431,8 @@ func (r *run) writeReport(rep *report.Report) ([]string, error) {
 		}
 		paths = append(paths, learnedPath)
 	}
-	if summary := os.Getenv("GITHUB_STEP_SUMMARY"); summary != "" {
+	// The control run's findings are in the drill's own summary.
+	if summary := os.Getenv("GITHUB_STEP_SUMMARY"); summary != "" && !r.o.online {
 		f, err := os.OpenFile(summary, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o644)
 		if err == nil {
 			_, err = f.WriteString(md + "\n")

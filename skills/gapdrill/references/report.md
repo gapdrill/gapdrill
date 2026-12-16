@@ -23,12 +23,13 @@ Check `gapdrill compare --help` for availability in the installed CLI.
 | `bundle.images` | The bundle's images, as canonical references |
 | `bundle.archiveDigest` | SHA-256 of the entire staged OCI image-layout tar, when one was used. |
 | `bundle.notPulled` | Bundle images no node pulled during the drill. Left out when the drill couldn't run or no operation ran. |
-| `isolation` | `verified` and `reachableBefore` (the node probe), `podVerified`, `podReachableBefore` and `probePods` (the probe from a pod's network, v0.3.0+), `probeURL`, `rejectedPackets`, `warnings`, and `learn` (true in a learn run) |
+| `isolation` | `verified` and `reachableBefore` (the node probe), `podVerified`, `podReachableBefore` and `probePods` (the probe from a pod's network, v0.3.0+), `probeURL`, `rejectedPackets`, `warnings`, `learn` (true in a learn run) and `online` (true in an online control run, v0.5.0+) |
 | `operations[]` | One entry per operation that ran or was skipped (fields below) |
 | `unattributedFindings[]` | Findings outside every operation's window |
 | `learnedImages[]` | Learn runs only: `{image, inBundle}` for every image the release pulled |
 | `chartImages` | v0.3.0+. The charts' `helm.sh/images` (or `artifacthub.io/images`) annotation against the images the workloads used: `annotated`, `annotations`, `declared`, `used` and `undeclared` (`{image, workloads}`), `notUsed`, `problems`. `verify-report --require-declared-images` fails on any undeclared image, a missing annotation or a problem. |
 | `offlineLifetime` | v0.4.0+. Every certificate the release created (TLS secrets, webhook and APIService CA bundles), each with `renewal`: `offline`, `needs-internet`, `upgrade-only` (rendered by Helm) or `unknown`. `limitedBy` and `days` give how long the release can run offline. `verify-report --min-offline-lifetime 730d` gates on it. |
+| `control` | v0.5.0+, with `--control` when the drill failed. `report` (the control run's `control/report.json`), its `verdict` and `error`, and `operations[]`: each operation that failed offline with its `online` status and `cause`: `offline` (passed online), `notOffline` (failed online too, so the network isn't the cause) or `unknown` (the control didn't run it). The control report has `isolation.online` set, and `verify-report` and `attest` refuse it. |
 
 For a release decision, `gapdrill verify-report report.json
 --require-operation chart-tests` checks strict isolation, from the node and
@@ -104,7 +105,11 @@ The sections, in order:
 4. "Outside any operation": the unattributed findings.
 5. "Bundle images not pulled".
 6. "Images the release pulled", for learn runs.
-7. "How the cluster was isolated".
+7. "Images the chart declares": the image annotation check.
+8. "Online control run", with `--control`: each failed operation's cause.
+9. "Offline lifetime".
+10. "How the cluster was isolated". A control run's own report says it was
+    online instead.
 
 In GitHub Actions, gapdrill also appends `report.md` to the job summary.
 

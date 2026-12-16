@@ -18,6 +18,8 @@ func (r *Report) VerifyOffline(required []string, archiveDigest string) ([]strin
 		return nil, fmt.Errorf("the drill could not run: %s", r.Error)
 	case r.Isolation.Learn:
 		return nil, errors.New("this was a learn run with upstream image pulls enabled")
+	case r.Isolation.Online:
+		return nil, errors.New("this was an online control run")
 	case strings.TrimSpace(r.Isolation.ProbeURL) == "":
 		return nil, errors.New("the report has no isolation probe URL")
 	case !r.Isolation.ReachableBefore:

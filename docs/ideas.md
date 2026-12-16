@@ -30,7 +30,7 @@ changes the drill or report formats or how isolation works.
 | 13 | [Unused bundle images](#13-unused-bundle-images) | Explain and fix | S | Shipped in v0.1 |
 | 14 | [Registry override drills](#14-registry-override-drills) | Prove | M | Proposed |
 | 15 | [Signature policies offline](#15-signature-policies-offline) | Prove | L | Proposed |
-| 16 | [Offline-only failures: a control run](#16-offline-only-failures-a-control-run) | Explain and fix | M | Proposed |
+| 16 | [Offline-only failures: a control run](#16-offline-only-failures-a-control-run) | Explain and fix | M | Ships in v0.5 |
 | 17 | [The smallest allow-list](#17-the-smallest-allow-list) | Prove | M–L | Proposed |
 | 18 | [Every configuration a customer can choose](#18-every-configuration-a-customer-can-choose) | Prove | M | Ships in v0.5 |
 | 19 | [Offline lifetime](#19-offline-lifetime) | Prove | M | Ships in v0.4 |
@@ -322,6 +322,11 @@ tests can report upstream only what the control shows is offline-specific.
 
 **Effort.** M. The control cluster doubles a run's resources, so it should be
 optional.
+
+**Status.** `gapdrill run --control` ships in v0.5. The control runs only when
+the drill fails, after its cluster is gone, so a passing drill costs nothing
+extra and the machine never holds two clusters
+([design](design/0012-control-run.md)).
 
 ## 17. The smallest allow-list
 

@@ -85,6 +85,9 @@ that aren't scheduled yet are in [docs/ideas.md](docs/ideas.md).
   names the setting that brings in each image
   ([design](docs/design/0011-configuration-coverage.md)). The Action runs it
   before the drill with `check: pairwise`.
+- **Offline-only failures.** `gapdrill run --control` runs a failed drill
+  again online and marks each failure as offline-only or not, so a finding
+  reports its cause ([design](docs/design/0012-control-run.md)).
 - Hauler store input.
 - Blocked connections attributed to the pods that made them.
 - Restricted networks: proxies and allow-lists

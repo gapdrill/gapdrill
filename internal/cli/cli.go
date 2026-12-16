@@ -155,12 +155,21 @@ The drill comes from a drill file (--file), or from flags when --chart is set:
 install the chart, run every CronJob once, and run the chart's tests if it has
 any.
 
+With --control, a drill that fails runs again on a fresh cluster that can
+reach the internet, after the first is gone. The report then says which
+failed operations fail only offline, and which fail online too, so the
+network isn't their cause. The exit code is the offline drill's.
+
 Exit codes: 0 every operation passed; 1 an operation failed; 2 the drill
 couldn't run (setup, isolation or verification failed); 3 invalid input.`,
 		Example: `  gapdrill run                                          # reads ./gapdrill.yaml
-  gapdrill run --chart ./charts/web --images images.txt`,
+  gapdrill run --chart ./charts/web --images images.txt
+  gapdrill run --control                                # on failure, rerun online to find the cause`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
+			if o.Control && o.Learn {
+				return errors.New("--control and --learn can't be combined: a learn run already pulls images online")
+			}
 			if auto.chart != "" {
 				if cmd.Flags().Changed("file") {
 					return errors.New("use --file or --chart, not both")
@@ -193,6 +202,7 @@ couldn't run (setup, isolation or verification failed); 3 invalid input.`,
 	f.StringVar(&o.ProbeURL, "probe-url", runner.DefaultProbeURL, "URL that must be reachable before isolation and unreachable after")
 	f.BoolVarP(&o.Verbose, "verbose", "v", false, "print details of each phase")
 	f.BoolVar(&o.Learn, "learn", false, "let the nodes pull images the bundle lacks from their own registries (pods stay offline), and write every image the release pulled to images.learned.txt")
+	f.BoolVar(&o.Control, "control", false, "if the drill fails, run it again online on a fresh cluster and report which failures happen only offline")
 	return cmd
 }
 

@@ -86,10 +86,19 @@ func (r *Report) Markdown() string {
 	if r.ChartImages != nil {
 		r.ChartImages.markdown(&b)
 	}
+	if r.Control != nil {
+		r.Control.markdown(&b)
+	}
 	if r.OfflineLifetime != nil {
 		r.OfflineLifetime.markdown(&b)
 	}
 
+	if r.Isolation.Online {
+		p("## Online control run\n\n")
+		p("- Nothing was cut off: the nodes and pods could reach the internet, and names resolved as usual.\n")
+		p("- Every pull asked the bundle registry first; images the bundle lacked came from their own registries.\n")
+		return b.String()
+	}
 	p("## How the cluster was isolated\n\n")
 	if r.Isolation.Learn {
 		p("- Learn run: pods could reach only the cluster and the bundle registry (iptables and ip6tables rules inside each node), but the nodes stayed online.\n")
@@ -151,6 +160,10 @@ func (r *Report) Outcome() (label, detail string) {
 	if r.Isolation.Learn {
 		label = "Learn run · " + label
 		detail += " Nodes could pull images from upstream registries."
+	}
+	if r.Isolation.Online {
+		label = "Online control run · " + label
+		detail += " The cluster could reach the internet."
 	}
 	if skipped := len(r.Operations) - n; skipped > 0 {
 		detail += fmt.Sprintf(" %d skipped.", skipped)

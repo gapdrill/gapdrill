@@ -124,6 +124,17 @@ the missing ones marked. Use the file as your image list:
 gapdrill run --chart ./charts/my-chart --images images.txt --learn
 ```
 
+Not sure a failure is about the network? From v0.5.0, `--control` runs a
+drill that failed again, on a fresh cluster that can reach the internet,
+after the first is gone. The report then marks each failed operation as
+failing only offline, or failing online too, which means the network isn't
+its cause. The exit code stays the offline drill's.
+[Design](docs/design/0012-control-run.md)
+
+```sh
+gapdrill run --control
+```
+
 To exercise more than that, write the drill to a file and add the operations
 your users depend on:
 

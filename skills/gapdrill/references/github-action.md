@@ -53,7 +53,7 @@ commit SHAs), and follow the same convention.
 |---|---|---|
 | `drill` | `gapdrill.yaml` | Path to the drill file |
 | `report-dir` | `gapdrill-report` | Where the report is written |
-| `args` | | Extra `gapdrill run` arguments, such as `--timeout 45m`. They're split on spaces, and quotes aren't interpreted. |
+| `args` | | Extra `gapdrill run` arguments, such as `--timeout 45m`, or `--control` to rerun a failed drill online and classify its failures (v0.5.0+). They're split on spaces, and quotes aren't interpreted. |
 | `version` | the action's release | The gapdrill release to run, such as `v0.4.0` |
 | `upload-report` | `true` | Upload the report directory as an artifact |
 | `artifact-name` | `gapdrill-report` | The artifact's name. Give each drill its own. |

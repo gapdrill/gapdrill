@@ -1,6 +1,7 @@
 # Seconds each e2e test took on a hosted runner (e2e run 48223007618, Helm
 # v4.3.2). shard.sh balances the shards with them. A test missing here
 # counts as 120 seconds; refresh the numbers when the shards drift apart.
+TestControlRunTellsOfflineFailuresFromOthers 200
 TestPromotionGateOnShippedArchive 185
 TestOfflineUpgradeAndRollback 181
 TestNativeHelmUpgradeAndRollback 128

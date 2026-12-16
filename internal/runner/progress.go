@@ -100,6 +100,11 @@ func (p *progress) summary(w io.Writer, r *report.Report, paths []string) {
 		}
 		fmt.Fprintf(&b, "  %-*s  %s\n", width, op.Name, why)
 	}
+	if c := r.Control; c != nil {
+		if s := c.Summary(); s != "" {
+			fmt.Fprintf(&b, "\n%s\n", s)
+		}
+	}
 	if r.Isolation.Learn && len(r.Learned) > 0 {
 		missing := 0
 		for _, img := range r.Learned {

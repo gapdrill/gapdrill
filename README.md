@@ -193,10 +193,11 @@ or 4, for example from [azure/setup-helm](https://github.com/Azure/setup-helm).
 | `compare` | `true` | On pull requests, compare with the base branch's latest run and add new and fixed findings and newly failing operations to the job summary (v0.3; needs `actions: read`) |
 | `comment` | `false` | Also post the comparison as a pull request comment that later runs update (v0.3; needs `pull-requests: write`) |
 | `fail-on` | `any` | `new` fails a compared pull request only on findings the base branch's run didn't have and on operations that newly fail (v0.3) |
+| `check` | `false` | `default` or `pairwise` runs `gapdrill check` before the drill, adds its result to the job summary and writes `check.json` to the report directory. With `fail-on: any`, a missing image fails the job (v0.5) |
 
 Outputs: `verdict` (`passed`, `failed`, `error` or `invalid`), `exit-code`,
-`report`, the path to `report.json`, and `new-findings` (`true` or `false`
-when the run was compared).
+`report`, the path to `report.json`, `new-findings` (`true` or `false`
+when the run was compared) and `check-exit-code` (with `check`).
 
 With `fail-on: new`, gapdrill gates pull requests on what they change: a
 project with known offline problems can adopt it without every pull request

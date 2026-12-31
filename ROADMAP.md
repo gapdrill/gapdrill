@@ -83,7 +83,8 @@ that aren't scheduled yet are in [docs/ideas.md](docs/ideas.md).
   --configurations pairwise` flips each feature switch and covers every pair
   of switch settings, isolates the combinations a chart can't render, and
   names the setting that brings in each image
-  ([design](docs/design/0011-configuration-coverage.md)).
+  ([design](docs/design/0011-configuration-coverage.md)). The Action runs it
+  before the drill with `check: pairwise`.
 - Hauler store input.
 - Blocked connections attributed to the pods that made them.
 - Restricted networks: proxies and allow-lists

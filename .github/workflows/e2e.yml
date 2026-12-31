@@ -103,6 +103,7 @@ jobs:
           drill: examples/demo/gapdrill.yaml
           report-dir: broken-report
           artifact-name: demo-broken-report
+          check: pairwise
       - name: Drill the fixed demo
         id: fixed
         uses: ./
@@ -110,6 +111,7 @@ jobs:
           drill: examples/demo/gapdrill-fixed.yaml
           report-dir: fixed-report
           artifact-name: demo-fixed-report
+          check: pairwise
           # Pull requests from forks get no token to sign with.
           attest: ${{ github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository }}
           attest-subject: examples/demo/gapdrill-fixed.yaml
@@ -134,10 +136,17 @@ jobs:
           FIXED: ${{ steps.fixed.outputs.verdict }}
           REPORT: ${{ steps.broken.outputs.report }}
           NEW_FINDINGS: ${{ steps.broken.outputs.new-findings }}
+          BROKEN_CHECK: ${{ steps.broken.outputs.check-exit-code }}
+          FIXED_CHECK: ${{ steps.fixed.outputs.check-exit-code }}
           EVENT: ${{ github.event_name }}
         run: |
           echo "broken demo: $BROKEN, fixed demo: $FIXED, new findings since the base branch: ${NEW_FINDINGS:-(not compared)}"
+          echo "check exit codes: broken demo $BROKEN_CHECK, fixed demo $FIXED_CHECK"
           [ "$BROKEN" = failed ] && [ "$FIXED" = passed ] && [ -s "$REPORT" ]
+          # The broken demo's bundle lacks the cleanup CronJob's image, which
+          # the check finds without a cluster; the fixed demo's has it.
+          [ "$BROKEN_CHECK" = 1 ] && [ "$FIXED_CHECK" = 0 ]
+          [ -s broken-report/check.json ] && [ -s fixed-report/check.json ]
           # On a pull request, the broken demo is compared with main's run,
           # which has the same two bugs: nothing new.
           if [ "$EVENT" = pull_request ]; then [ "$NEW_FINDINGS" = false ]; fi

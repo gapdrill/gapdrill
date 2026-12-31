@@ -79,6 +79,15 @@ type Chart struct {
 	Images []Image
 	// Err is set when the annotation can't be read.
 	Err error
+	// Values is the chart's values.yaml, if it has one that fits in
+	// maxValuesYAML.
+	Values []byte
+	// ValuesPath is where the chart's values sit in the top chart's: "" for
+	// the top chart, and the dependency's alias or name for a subchart
+	// ("redis", or "web.redis" one level down).
+	ValuesPath string
+	// keys maps each dependency's name to the key its values sit under.
+	keys map[string]string
 }
 
 // maxChartYAML bounds the Chart.yaml files and subchart archives read.
@@ -86,6 +95,9 @@ const maxChartYAML = 1 << 20
 
 // maxSubchart bounds a packaged subchart read into memory.
 const maxSubchart = 64 << 20
+
+// maxValuesYAML bounds the values.yaml files read; a larger one is skipped.
+const maxValuesYAML = 8 << 20
 
 // Read returns what a chart and its subcharts declare. path is a chart
 // directory or a packaged chart (.tgz).
@@ -95,22 +107,25 @@ func Read(path string) ([]Chart, error) {
 		return nil, err
 	}
 	if st.IsDir() {
-		return readDir(path, "")
+		return readDir(path, nil)
 	}
 	f, err := os.Open(path)
 	if err != nil {
 		return nil, err
 	}
 	defer f.Close()
-	return readArchive(f, "")
+	return readArchive(f, nil)
 }
 
-func readDir(dir, parent string) ([]Chart, error) {
+func readDir(dir string, parent *Chart) ([]Chart, error) {
 	b, err := readLimited(filepath.Join(dir, "Chart.yaml"))
 	if err != nil {
 		return nil, err
 	}
 	top := parseChart(b, parent)
+	if v, err := os.ReadFile(filepath.Join(dir, "values.yaml")); err == nil && len(v) <= maxValuesYAML {
+		top.Values = v
+	}
 	charts := []Chart{top}
 	entries, err := os.ReadDir(filepath.Join(dir, "charts"))
 	if err != nil && !errors.Is(err, os.ErrNotExist) {
@@ -121,11 +136,11 @@ func readDir(dir, parent string) ([]Chart, error) {
 		var more []Chart
 		switch {
 		case e.IsDir():
-			more, err = readDir(sub, top.Name+"/charts")
+			more, err = readDir(sub, &top)
 		case strings.HasSuffix(e.Name(), ".tgz"):
 			var f *os.File
 			if f, err = os.Open(sub); err == nil {
-				more, err = readArchive(f, top.Name+"/charts")
+				more, err = readArchive(f, &top)
 				f.Close()
 			}
 		default:
@@ -141,7 +156,7 @@ func readDir(dir, parent string) ([]Chart, error) {
 
 // readArchive reads a packaged chart: <chart>/Chart.yaml, and subcharts as
 // <chart>/charts/<sub>/... or <chart>/charts/<sub>.tgz.
-func readArchive(r io.Reader, parent string) ([]Chart, error) {
+func readArchive(r io.Reader, parent *Chart) ([]Chart, error) {
 	gz, err := gzip.NewReader(r)
 	if err != nil {
 		return nil, err
@@ -162,8 +177,14 @@ func readArchive(r io.Reader, parent string) ([]Chart, error) {
 			continue
 		}
 		limit := int64(maxChartYAML)
-		if strings.HasSuffix(name, ".tgz") {
+		switch {
+		case strings.HasSuffix(name, ".tgz"):
 			limit = maxSubchart
+		case path.Base(name) == "values.yaml":
+			if h.Size > maxValuesYAML {
+				continue // only suggests values to set
+			}
+			limit = maxValuesYAML
 		}
 		if h.Size > limit {
 			return nil, fmt.Errorf("%s exceeds %d bytes", name, limit)
@@ -189,18 +210,19 @@ func readArchive(r io.Reader, parent string) ([]Chart, error) {
 	return chartAt(files, root, parent)
 }
 
-// wanted reports whether an archive member is a Chart.yaml or a packaged
-// subchart.
+// wanted reports whether an archive member is a Chart.yaml, a values.yaml
+// or a packaged subchart.
 func wanted(name string) bool {
 	base := path.Base(name)
-	return base == "Chart.yaml" || (strings.HasSuffix(base, ".tgz") && path.Base(path.Dir(name)) == "charts")
+	return base == "Chart.yaml" || base == "values.yaml" || (strings.HasSuffix(base, ".tgz") && path.Base(path.Dir(name)) == "charts")
 }
 
 // chartAt reads the chart whose files are under root in an archive, then its
 // subcharts: packaged ones (root/charts/<sub>.tgz) and unpacked ones
 // (root/charts/<sub>/Chart.yaml).
-func chartAt(files map[string][]byte, root, parent string) ([]Chart, error) {
+func chartAt(files map[string][]byte, root string, parent *Chart) ([]Chart, error) {
 	top := parseChart(files[root+"/Chart.yaml"], parent)
+	top.Values = files[root+"/values.yaml"]
 	charts := []Chart{top}
 	prefix := root + "/charts/"
 	var packaged, unpacked []string
@@ -219,14 +241,14 @@ func chartAt(files map[string][]byte, root, parent string) ([]Chart, error) {
 	sort.Strings(packaged)
 	sort.Strings(unpacked)
 	for _, name := range packaged {
-		more, err := readArchive(bytes.NewReader(files[name]), top.Name+"/charts")
+		more, err := readArchive(bytes.NewReader(files[name]), &top)
 		if err != nil {
 			return nil, fmt.Errorf("subchart %s: %w", path.Base(name), err)
 		}
 		charts = append(charts, more...)
 	}
 	for _, dir := range unpacked {
-		more, err := chartAt(files, dir, top.Name+"/charts")
+		more, err := chartAt(files, dir, &top)
 		if err != nil {
 			return nil, err
 		}
@@ -235,10 +257,14 @@ func chartAt(files map[string][]byte, root, parent string) ([]Chart, error) {
 	return charts, nil
 }
 
-func parseChart(b []byte, parent string) Chart {
+func parseChart(b []byte, parent *Chart) Chart {
 	var md struct {
-		Name        string            `json:"name"`
-		Annotations map[string]string `json:"annotations"`
+		Name         string            `json:"name"`
+		Annotations  map[string]string `json:"annotations"`
+		Dependencies []struct {
+			Name  string `json:"name"`
+			Alias string `json:"alias"`
+		} `json:"dependencies"`
 	}
 	c := Chart{}
 	if err := yaml.Unmarshal(b, &md); err != nil {
@@ -246,8 +272,22 @@ func parseChart(b []byte, parent string) Chart {
 		return c
 	}
 	c.Name = md.Name
-	if parent != "" {
-		c.Name = parent + "/" + md.Name
+	if parent != nil {
+		c.Name = parent.Name + "/charts/" + md.Name
+		key := md.Name
+		if k, ok := parent.keys[md.Name]; ok {
+			key = k
+		}
+		c.ValuesPath = key
+		if parent.ValuesPath != "" {
+			c.ValuesPath = parent.ValuesPath + "." + key
+		}
+	}
+	c.keys = map[string]string{}
+	for _, d := range md.Dependencies {
+		if _, ok := c.keys[d.Name]; !ok && d.Alias != "" {
+			c.keys[d.Name] = d.Alias // the first alias; a chart used twice keeps one
+		}
 	}
 	for _, key := range []string{Annotation, ArtifactHubAnnotation} {
 		if value, ok := md.Annotations[key]; ok {

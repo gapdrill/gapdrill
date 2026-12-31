@@ -9,6 +9,8 @@ import (
 	"fmt"
 	"io"
 	"os/exec"
+	"slices"
+	"strings"
 
 	"github.com/spf13/cobra"
 
@@ -20,8 +22,8 @@ import (
 func newCheck(stdout io.Writer) *cobra.Command {
 	var auto autoFlags
 	var path string
-	var asJSON, declared bool
-	var configurations string
+	var asJSON, declared, requirePassed bool
+	var configurations, registryOverride string
 	cmd := &cobra.Command{
 		Use:   "check",
 		Short: "Compare the images a chart renders with the bundle, in seconds and without a cluster",
@@ -31,8 +33,8 @@ version the drill's cluster runs, and compare the images its workloads name
 with the chart's helm.sh/images (HIP-0015) or artifacthub.io/images annotation.
 
 It needs Helm but no Docker or cluster, so it's a fast first signal for every
-pull request. It can't see images chosen at runtime, such as the ones operators
-create, or network calls: run the drill for those.
+pull request. It can't see network calls, or most images chosen at runtime,
+such as the ones operators create: run the drill for those.
 
 The drill comes from a drill file (--file), or from flags when --chart is set.
 
@@ -45,13 +47,30 @@ renders a covering array of the rest: every pair of their settings occurs in
 some configuration, in far fewer configurations than all combinations. Every
 image any configuration renders is checked against the bundle.
 
+With --registry-override, it also renders the charts with their registry
+values pointed at a site's registry, the way a site that can't configure
+containerd mirrors installs them, and names every image that still points
+elsewhere: a hard-coded hook image, say, or one passed to an operator in a
+variable. Give the values, such as global.imageRegistry, or auto for every
+value the charts have whose name says it sets a registry.
+
+Containers often pass images to the programs they run, which start them at
+runtime: an operator's CSI_ATTACHER_IMAGE variable or --engine-image flag, for
+example. The check lists the ones in variables and flags whose names mention an
+image and warns about those the bundle lacks; --require-passed-images fails on
+them.
+
 Exit codes: 0 every rendered image is in the bundle; 1 a rendered image isn't,
-or, with --require-declared-images, the annotation is missing or incomplete;
+or, with --require-declared-images, the annotation is missing or incomplete,
+or, with --require-passed-images, a passed image isn't in the bundle,
+or, with --registry-override, an image doesn't move to the site's registry;
 2 the chart couldn't be rendered; 3 invalid input.`,
 		Example: `  gapdrill check                                       # reads ./gapdrill.yaml
   gapdrill check --chart ./charts/web --images images.txt
   gapdrill check --chart ./charts/web --zarf-package zarf-package-web-amd64-1.0.0.tar.zst --json
-  gapdrill check --configurations pairwise             # also the images optional features need`,
+  gapdrill check --configurations pairwise             # also the images optional features need
+  gapdrill check --registry-override auto              # does the chart's registry value move every image?
+  gapdrill check --registry-override privateRegistry.registryUrl`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			var d *spec.Drill
@@ -82,6 +101,11 @@ or, with --require-declared-images, the annotation is missing or incomplete;
 				return errors.New("helm isn't on PATH; the check renders the chart with it")
 			}
 			in := check.Input{Drill: d, Bundle: images, HelmBin: helmBin, KubeVersion: runner.KubeVersion(d)}
+			if cmd.Flags().Changed("registry-override") {
+				if in.RegistryOverride, err = registryValues(registryOverride); err != nil {
+					return err
+				}
+			}
 			var res *check.Result
 			switch configurations {
 			case "default":
@@ -104,8 +128,13 @@ or, with --require-declared-images, the annotation is missing or incomplete;
 			} else {
 				res.Text(stdout)
 			}
+			if o := res.Override; o != nil && o.Error != "" {
+				return exitError{runner.ExitError}
+			}
 			a := res.Annotation
-			if len(res.Missing) > 0 || (declared && (!a.Annotated || len(a.Undeclared) > 0 || len(a.Problems) > 0)) {
+			passedMissing := slices.ContainsFunc(res.Passed, func(p check.Passed) bool { return !p.InBundle })
+			if len(res.Missing) > 0 || (declared && (!a.Annotated || len(a.Undeclared) > 0 || len(a.Problems) > 0)) ||
+				(requirePassed && passedMissing) || (res.Override != nil && len(res.Override.NotMoved) > 0) {
 				return exitError{runner.ExitFailed}
 			}
 			return nil
@@ -117,5 +146,23 @@ or, with --require-declared-images, the annotation is missing or incomplete;
 	f.BoolVar(&asJSON, "json", false, "print the result as JSON")
 	f.StringVar(&configurations, "configurations", "default", "default renders the drill's values; pairwise also renders each feature switch flipped and configurations that cover every pair of switch settings")
 	f.BoolVar(&declared, "require-declared-images", false, "also fail when the chart's image annotation is missing or doesn't list every rendered image")
+	f.BoolVar(&requirePassed, "require-passed-images", false, "also fail when an image a container passes to its program, in a variable or flag named for an image, isn't in the bundle")
+	f.StringVar(&registryOverride, "registry-override", "", "also check that the chart values that set the image registry (comma-separated, or auto) move every image to a site's registry")
 	return cmd
+}
+
+// registryValues parses --registry-override: auto, or chart value paths.
+func registryValues(flag string) ([]string, error) {
+	if strings.TrimSpace(flag) == "auto" {
+		return []string{"auto"}, nil
+	}
+	var out []string
+	for _, v := range strings.Split(flag, ",") {
+		v = strings.TrimSpace(v)
+		if v == "" || v == "auto" || strings.ContainsAny(v, "=[] \t") || strings.HasPrefix(v, ".") || strings.HasSuffix(v, ".") {
+			return nil, fmt.Errorf("--registry-override takes auto, or chart value paths such as global.imageRegistry separated by commas, not %q", flag)
+		}
+		out = append(out, v)
+	}
+	return out, nil
 }

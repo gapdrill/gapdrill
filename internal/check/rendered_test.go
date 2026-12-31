@@ -87,3 +87,66 @@ func TestImagesOf(t *testing.T) {
 		t.Fatalf("got %v, want %v", got, want)
 	}
 }
+
+// Images a container passes to its program in a variable or a flag named for
+// an image count; other values, partial references and settings don't.
+func TestPassedImages(t *testing.T) {
+	got, err := RenderedWorkloads(`kind: Deployment
+metadata: {name: csi}
+spec:
+  template:
+    spec:
+      containers:
+        - name: deployer
+          image: docker.io/acme/manager:1
+          command: [manager, --manager-image=docker.io/acme/manager:1]
+          args:
+            - --engine-image=docker.io/acme/engine:1
+            - --helper-image
+            - ghcr.io/acme/helper:2
+            - --image-pull-policy=IfNotPresent
+            - --webhook-url=https://example.com/a:1
+            - --tag=docker.io/acme/not-an-image-flag:1
+            - --share-image={{ .Values.x }}
+          env:
+            - {name: CSI_ATTACHER_IMAGE, value: "registry.k8s.io/sig-storage/csi-attacher:v4"}
+            - {name: SNAPSHOT_IMAGE, value: "quay.io/acme/snap@sha256:0000000000000000000000000000000000000000000000000000000000000001"}
+            - {name: IMAGE_PULL_POLICY, value: Always}
+            - {name: IMAGE_REPOSITORY, value: docker.io/acme/partial}
+            - {name: NOT_ONE, value: "docker.io/acme/other:1"}
+            - {name: FROM_SECRET_IMAGE, valueFrom: {secretKeyRef: {name: s, key: k}}}
+        - name: sidecar
+          image: docker.io/acme/sidecar:1
+          env: [{name: CSI_ATTACHER_IMAGE, value: "registry.k8s.io/sig-storage/csi-attacher:v4"}]
+`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []PassedImage{
+		{Image: "registry.k8s.io/sig-storage/csi-attacher:v4", Via: "env CSI_ATTACHER_IMAGE"},
+		{Image: "quay.io/acme/snap@sha256:0000000000000000000000000000000000000000000000000000000000000001", Via: "env SNAPSHOT_IMAGE"},
+		{Image: "docker.io/acme/manager:1", Via: "flag --manager-image"},
+		{Image: "docker.io/acme/engine:1", Via: "flag --engine-image"},
+		{Image: "ghcr.io/acme/helper:2", Via: "flag --helper-image"},
+	}
+	if len(got) != 1 || !reflect.DeepEqual(got[0].Passed, want) {
+		t.Fatalf("got %+v\nwant %+v", got, want)
+	}
+	// The images containers run, and separately the ones they pass, except
+	// one a workload passes and runs itself.
+	if images, want := ImagesOf(got), map[string][]string{
+		"docker.io/acme/manager:1": {"Deployment csi"},
+		"docker.io/acme/sidecar:1": {"Deployment csi"},
+	}; !reflect.DeepEqual(images, want) {
+		t.Errorf("ImagesOf: got %v\nwant %v", images, want)
+	}
+	wantPassed := map[string][]string{
+		"docker.io/acme/engine:1":                     {"Deployment csi (flag --engine-image)"},
+		"ghcr.io/acme/helper:2":                       {"Deployment csi (flag --helper-image)"},
+		"registry.k8s.io/sig-storage/csi-attacher:v4": {"Deployment csi (env CSI_ATTACHER_IMAGE)"},
+		"quay.io/acme/snap@sha256:0000000000000000000000000000000000000000000000000000000000000001": {"Deployment csi (env SNAPSHOT_IMAGE)"},
+	}
+	if passed := PassedOf(got); !reflect.DeepEqual(passed, wantPassed) {
+		t.Errorf("PassedOf: got %v\nwant %v", passed, wantPassed)
+	}
+}

@@ -34,5 +34,12 @@ Add an entry to `charts.json`:
 - `set` is optional: the values the chart needs to install on a single-node
   kind cluster.
 
+When a chart documents an offline mode, add a second entry named
+`<name>-offline` with the values that mode needs, and keep the first. The
+pair shows whether the default values work offline and whether the offline
+mode does. kubescape is an example: by default its vulnerability scanner
+downloads the Grype database, and `grypeOfflineDB.enabled=true` serves the
+database from an image inside the cluster instead.
+
 Leave out charts that need what kind can't provide, such as a CNI plugin or
 a kernel module.

@@ -10,5 +10,6 @@
   {"name": "flux2", "repo": "https://fluxcd-community.github.io/helm-charts", "chart": "flux2"},
   {"name": "crossplane", "repo": "https://charts.crossplane.io/stable", "chart": "crossplane"},
   {"name": "cloudnative-pg", "repo": "https://cloudnative-pg.github.io/charts", "chart": "cloudnative-pg"},
-  {"name": "kubescape", "repo": "https://kubescape.github.io/helm-charts", "chart": "kubescape-operator", "set": ["clusterName=gapdrill"]}
+  {"name": "kubescape", "repo": "https://kubescape.github.io/helm-charts", "chart": "kubescape-operator", "set": ["clusterName=gapdrill"]},
+  {"name": "kubescape-offline", "repo": "https://kubescape.github.io/helm-charts", "chart": "kubescape-operator", "set": ["clusterName=gapdrill", "grypeOfflineDB.enabled=true", "capabilities.kubescapeOffline=enable"]}
 ]

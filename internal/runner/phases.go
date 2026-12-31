@@ -128,6 +128,11 @@ func (r *run) isolate(ctx context.Context) error {
 			return fmt.Errorf("the control run can't reach %s, so it can't tell offline failures from others", r.o.ProbeURL)
 		}
 		r.iso.ReachableBefore = true
+		// The drill's operations start once CoreDNS is ready, and so do the
+		// control's, so an early lookup can't fail in one run only.
+		if err := r.waitForCoreDNS(ctx); err != nil {
+			return fmt.Errorf("CoreDNS didn't become ready for the control run: %w", err)
+		}
 		r.isolatedAt = time.Now()
 		r.p.detail("control run: %s is reachable; no egress rules, and names outside the cluster resolve", r.o.ProbeURL)
 		return nil
@@ -199,16 +204,27 @@ func (r *run) offlineDNS(ctx context.Context) error {
 		return fmt.Errorf("update the CoreDNS configuration: %w", err)
 	}
 	pods := r.cs.CoreV1().Pods("kube-system")
-	selector := metav1.ListOptions{LabelSelector: "k8s-app=kube-dns"}
-	if err := pods.DeleteCollection(ctx, metav1.DeleteOptions{}, selector); err != nil {
+	if err := pods.DeleteCollection(ctx, metav1.DeleteOptions{}, coreDNSPods); err != nil {
 		return fmt.Errorf("restart CoreDNS: %w", err)
 	}
-	err = wait.PollUntilContextTimeout(ctx, time.Second, 2*time.Minute, true, func(ctx context.Context) (bool, error) {
+	if err := r.waitForCoreDNS(ctx); err != nil {
+		return fmt.Errorf("CoreDNS didn't become ready with the offline configuration: %w", err)
+	}
+	return nil
+}
+
+var coreDNSPods = metav1.ListOptions{LabelSelector: "k8s-app=kube-dns"}
+
+// waitForCoreDNS waits until every CoreDNS replica is ready and no old pod
+// is still shutting down.
+func (r *run) waitForCoreDNS(ctx context.Context) error {
+	pods := r.cs.CoreV1().Pods("kube-system")
+	return wait.PollUntilContextTimeout(ctx, time.Second, 2*time.Minute, true, func(ctx context.Context) (bool, error) {
 		d, err := r.cs.AppsV1().Deployments("kube-system").Get(ctx, "coredns", metav1.GetOptions{})
 		if err != nil || d.Spec.Replicas == nil {
 			return false, nil
 		}
-		list, err := pods.List(ctx, selector)
+		list, err := pods.List(ctx, coreDNSPods)
 		if err != nil {
 			return false, nil
 		}
@@ -225,10 +241,6 @@ func (r *run) offlineDNS(ctx context.Context) error {
 		want := int(*d.Spec.Replicas)
 		return ready == want && len(list.Items) == want, nil
 	})
-	if err != nil {
-		return fmt.Errorf("CoreDNS didn't become ready with the offline configuration: %w", err)
-	}
-	return nil
 }
 
 // verify proves the nodes can no longer reach the probe URL.
@@ -344,8 +356,12 @@ func (r *run) operations(ctx context.Context) error {
 	if err := r.obs.Start(ctx); err != nil {
 		return fmt.Errorf("watch the cluster: %w", err)
 	}
-	if err := r.obs.FollowDNS(ctx, r.isolatedAt); err != nil {
-		return fmt.Errorf("follow CoreDNS logs: %w", err)
+	// A control run keeps the cluster's own CoreDNS configuration, which
+	// doesn't log queries, and compares operations, not lookups.
+	if !r.o.online {
+		if err := r.obs.FollowDNS(ctx, r.isolatedAt); err != nil {
+			return fmt.Errorf("follow CoreDNS logs: %w", err)
+		}
 	}
 
 	if r.o.Learn {

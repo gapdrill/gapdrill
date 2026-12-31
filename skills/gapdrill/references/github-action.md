@@ -140,7 +140,7 @@ Give each step its own `report-dir` and `artifact-name`:
 | `uses:` | What runs |
 |---|---|
 | `gapdrill/gapdrill@v0.4.0` | That release, after its signature and checksum are verified |
-| `gapdrill/gapdrill@<commit SHA>` | A release at that commit, preferring a final tag. An untagged commit builds from source and needs Go 1.26 or later. |
+| `gapdrill/gapdrill@<commit SHA>` | A release at that commit, preferring a final tag. An untagged commit builds from source and needs Go 1.27 or later. |
 | A branch, or `./` in gapdrill's own repo | gapdrill built from source. Add `actions/setup-go` before it. |
 
 ## Investigating a failed job

@@ -42,7 +42,7 @@ host; only the cluster is offline.
    tar -xzf "gapdrill_${VERSION#v}_${OS}_${ARCH}.tar.gz" gapdrill
    ```
 
-   Move the binary onto PATH, and ask before using `sudo`. With Go 1.26+, use
+   Move the binary onto PATH, and ask before using `sudo`. With Go 1.27+, use
    `go install github.com/gapdrill/gapdrill/cmd/gapdrill@latest` instead.
    Releases are signed:
    [docs/releasing.md](https://github.com/gapdrill/gapdrill/blob/main/docs/releasing.md#verify-a-release)

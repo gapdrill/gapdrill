@@ -4,7 +4,7 @@ Thanks for helping. This page covers how to build, test and send changes.
 
 ## Development setup
 
-You need Go 1.26 or later, Docker (Docker Desktop works) and Helm 3 or 4.
+You need Go 1.27 or later, Docker (Docker Desktop works) and Helm 3 or 4.
 
 ```sh
 make build      # bin/gapdrill

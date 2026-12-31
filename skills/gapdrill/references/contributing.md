@@ -29,7 +29,7 @@ the repository are the authority; this is the working summary.
 
 ## Commands
 
-You need Go 1.26 or later. The e2e tests also need Docker and Helm.
+You need Go 1.27 or later. The e2e tests also need Docker and Helm.
 
 ```sh
 make build                      # bin/gapdrill

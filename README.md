@@ -115,6 +115,34 @@ Configuration coverage: 25 feature switches, 28 configurations, 27 rendered: eac
 
 [Design](docs/design/0011-configuration-coverage.md)
 
+Operators are often told which images to start in a variable or a flag, such
+as Longhorn's `CSI_ATTACHER_IMAGE` or `--engine-image`. From v0.5.0 the check
+lists those passed images too and warns about any the bundle lacks;
+`--require-passed-images` fails on them. For Longhorn that's 13 images
+instead of 3.
+
+Sites that can't configure containerd mirrors install with a registry
+override, such as `global.imageRegistry` or Longhorn's
+`privateRegistry.registryUrl`. `--registry-override` renders the chart with
+those values pointed at a site registry and names every image, run or
+passed, that still points elsewhere. `auto` sets every registry, repository
+and image value the chart and its subcharts have, so an image it doesn't move
+can't be moved with values at all:
+
+```sh
+gapdrill check --chart ./charts/my-chart --images images.txt --registry-override auto
+gapdrill check --chart ./charts/my-chart --images images.txt --registry-override global.imageRegistry
+```
+
+```text
+Registry override: global.imageRegistry=registry.gapdrill.invalid.
+✗ 1 of 5 images still names another registry, so a site that serves images only from its own registry can't pull it:
+  - docker.io/library/busybox:1.37.0 · Job my-chart-migrate
+```
+
+With `--configurations pairwise`, every configuration is checked that way
+too. [Design](docs/design/0013-registry-override-check.md)
+
 Not sure what belongs in the bundle? A learn run lets the nodes pull images
 the bundle lacks from their registries (the pods stay offline), then writes
 every image the release pulled to `gapdrill-report/images.learned.txt`, with

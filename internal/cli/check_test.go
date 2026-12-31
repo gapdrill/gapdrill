@@ -286,3 +286,130 @@ operations:
 		t.Errorf("dependent: %+v", dep)
 	}
 }
+
+// A registry override check renders the chart with its registry values
+// pointed at a site's registry and names the images that don't move: here a
+// hook's hard-coded image, and, in the pairwise configurations, an
+// exporter's.
+func TestCheckRegistryOverride(t *testing.T) {
+	t.Chdir(t.TempDir())
+	bin, dir := t.TempDir(), t.TempDir()
+	values := "global:\n  imageRegistry: \"\"\nimage:\n  repository: ghcr.io/acme/web\nmetrics:\n  enabled: false\n"
+	writeFile(t, "web/Chart.yaml", "apiVersion: v2\nname: web\nversion: 1.0.0\nannotations:\n  helm.sh/images: |\n"+
+		"    - {name: web, image: ghcr.io/acme/web:1}\n    - {name: helper, image: ghcr.io/acme/helper:1}\n    - {name: retired, image: ghcr.io/acme/retired:1}\n")
+	writeFile(t, "web/values.yaml", values)
+	writeFile(t, filepath.Join(dir, "values.yaml"), values)
+	writeFile(t, filepath.Join(dir, "chart.yaml"), "name: web\n")
+	// A helm that moves the web image, and the helper image it passes to its
+	// program, to the registry global.imageRegistry names, but not the
+	// migration Job's image or the exporter's.
+	writeFile(t, filepath.Join(bin, "helm"), `#!/bin/sh
+case "$1 $2" in
+"show values") cat "$FAKE/values.yaml"; exit 0 ;;
+"show chart") cat "$FAKE/chart.yaml"; exit 0 ;;
+esac
+[ "$1" = template ] || exit 0
+reg=ghcr.io
+case " $* " in *" global.imageRegistry=registry.gapdrill.invalid "*)
+  if [ -n "$FAIL_OVERRIDE" ]; then echo "Error: bad registry" >&2; exit 1; fi
+  reg=registry.gapdrill.invalid ;;
+esac
+printf -- 'kind: Deployment\nmetadata: {name: web}\nspec: {template: {spec: {containers: [{name: web, image: %s/acme/web:1, env: [{name: HELPER_IMAGE, value: "%s/acme/helper:1"}]}]}}}\n' "$reg" "$reg"
+printf -- '---\nkind: Job\nmetadata: {name: migrate}\nspec: {template: {spec: {containers: [{name: m, image: "busybox:1.37.0"}]}}}\n'
+case " $* " in *" metrics.enabled=true "*) printf -- '---\nkind: Deployment\nmetadata: {name: exporter}\nspec: {template: {spec: {containers: [{name: e, image: quay.io/acme/exporter:2}]}}}\n' ;; esac
+if [ -n "$HELPER_RUNS" ]; then printf -- '---\nkind: Deployment\nmetadata: {name: helper}\nspec: {template: {spec: {containers: [{name: h, image: %s/acme/helper:1}]}}}\n' "$reg"; fi
+`)
+	if err := os.Chmod(filepath.Join(bin, "helm"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	t.Setenv("FAKE", dir)
+	writeFile(t, "all.txt", "ghcr.io/acme/web:1\nghcr.io/acme/helper:1\nbusybox:1.37.0\nquay.io/acme/exporter:2\n")
+	writeFile(t, "no-helper.txt", "ghcr.io/acme/web:1\nbusybox:1.37.0\n")
+
+	// Without the flag, the check lists the passed image and suggests the
+	// override.
+	code, out, _ := execute(t, "check", "--chart", "./web", "--images", "all.txt")
+	for _, want := range []string{
+		"1 chart rendered · 2 workloads · 2 images · 4 bundle images",
+		"✓ The 1 image containers pass to their programs is in the bundle too.",
+		"A site can point images at its own registry with 2 values, such as global.imageRegistry. To check that they move every image: --registry-override auto",
+	} {
+		if code != runner.ExitPassed || !strings.Contains(out, want) {
+			t.Errorf("exit %d, output lacks %q:\n%s", code, want, out)
+		}
+	}
+	// The annotation may declare a passed image: it's named.
+	if strings.Contains(out, "lists ghcr.io/acme/helper:1") || !strings.Contains(out, "lists ghcr.io/acme/retired:1, which no rendered workload names") {
+		t.Errorf("the annotation's passed image:\n%s", out)
+	}
+	// A passed image the bundle lacks is a warning, since the program may
+	// never start it, unless --require-passed-images.
+	warning := "⚠ The 1 image containers pass to their programs isn't in the bundle. The programs start them at runtime, depending on their settings; --require-passed-images fails the check on them:\n  - ghcr.io/acme/helper:1 · Deployment web (env HELPER_IMAGE)\n"
+	if code, out, _ := execute(t, "check", "--chart", "./web", "--images", "no-helper.txt"); code != runner.ExitPassed || !strings.Contains(out, warning) {
+		t.Errorf("a passed image missing from the bundle: exit %d\n%s", code, out)
+	}
+	if code, out, _ := execute(t, "check", "--chart", "./web", "--images", "no-helper.txt", "--require-passed-images"); code != runner.ExitFailed || !strings.Contains(out, warning) {
+		t.Errorf("--require-passed-images: exit %d\n%s", code, out)
+	}
+	code, out, _ = execute(t, "check", "--chart", "./web", "--images", "no-helper.txt", "--json")
+	var plain check.Result
+	if err := json.Unmarshal([]byte(out), &plain); err != nil || code != runner.ExitPassed || len(plain.Missing) != 0 ||
+		!reflect.DeepEqual(plain.Passed, []check.Passed{{Image: "ghcr.io/acme/helper:1", Workloads: []string{"Deployment web (env HELPER_IMAGE)"}}}) {
+		t.Errorf("--json: exit %d, %+v, %v", code, plain, err)
+	}
+
+	// An image one workload passes and another runs is a rendered image.
+	t.Setenv("HELPER_RUNS", "1")
+	code, out, _ = execute(t, "check", "--chart", "./web", "--images", "no-helper.txt", "--json")
+	var runs check.Result
+	if err := json.Unmarshal([]byte(out), &runs); err != nil || code != runner.ExitFailed || len(runs.Passed) != 0 ||
+		len(runs.Missing) != 1 || runs.Missing[0].Image != "ghcr.io/acme/helper:1" {
+		t.Errorf("a passed image another workload runs: exit %d, %+v, %v", code, runs, err)
+	}
+	t.Setenv("HELPER_RUNS", "")
+
+	notMoved := "✗ 1 of 3 images still names another registry, so a site that serves images only from its own registry can't pull it:\n  - docker.io/library/busybox:1.37.0 · Job migrate\n"
+	for _, flag := range []string{"auto", "global.imageRegistry"} {
+		code, out, _ := execute(t, "check", "--chart", "./web", "--images", "all.txt", "--registry-override", flag)
+		if code != runner.ExitFailed || !strings.Contains(out, notMoved) {
+			t.Errorf("--registry-override %s: exit %d\n%s", flag, code, out)
+		}
+	}
+	if _, out, _ := execute(t, "check", "--chart", "./web", "--images", "all.txt", "--registry-override", "auto"); !strings.Contains(out,
+		"Registry override: global.imageRegistry=registry.gapdrill.invalid and image.repository=registry.gapdrill.invalid/acme/web.\n") {
+		t.Errorf("the values set:\n%s", out)
+	}
+	if code, out, _ := execute(t, "check", "--chart", "./web", "--images", "all.txt", "--registry-override", "image.repository"); code != runner.ExitFailed ||
+		!strings.Contains(out, "✗ 3 of 3 images still name another registry, so a site that serves images only from its own registry can't pull them:") {
+		t.Errorf("a value the chart ignores: exit %d\n%s", code, out)
+	}
+
+	// With pairwise, the override applies to every configuration too.
+	code, out, _ = execute(t, "check", "--chart", "./web", "--images", "all.txt", "--registry-override", "auto", "--configurations", "pairwise", "--json")
+	var res check.Result
+	if err := json.Unmarshal([]byte(out), &res); err != nil || code != runner.ExitFailed || res.Override == nil {
+		t.Fatalf("--json: exit %d, %v\n%s", code, err, out)
+	}
+	o := res.Override
+	var moved []string
+	for _, m := range o.NotMoved {
+		moved = append(moved, m.Image)
+	}
+	if o.Configurations != 2 || o.Images != 4 || !reflect.DeepEqual(moved, []string{"docker.io/library/busybox:1.37.0", "quay.io/acme/exporter:2"}) ||
+		!reflect.DeepEqual(o.Set, []string{"global.imageRegistry=registry.gapdrill.invalid", "image.repository=registry.gapdrill.invalid/acme/web"}) {
+		t.Errorf("pairwise override: %+v", o)
+	}
+
+	t.Setenv("FAIL_OVERRIDE", "1")
+	if code, out, _ := execute(t, "check", "--chart", "./web", "--images", "all.txt", "--registry-override", "auto"); code != runner.ExitError ||
+		!strings.Contains(out, "⚠ The chart didn't render with the override: render chart ./web: helm template: Error: bad registry") {
+		t.Errorf("a chart that doesn't render with the override: exit %d\n%s", code, out)
+	}
+	for _, bad := range []string{"", "a=b", "auto,global.imageRegistry", "global.", "a b"} {
+		if code, _, stderr := execute(t, "check", "--chart", "./web", "--images", "all.txt", "--registry-override", bad); code != runner.ExitUsage ||
+			!strings.Contains(stderr, "--registry-override takes auto") {
+			t.Errorf("--registry-override %q: exit %d, %s", bad, code, stderr)
+		}
+	}
+}

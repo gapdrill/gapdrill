@@ -259,3 +259,54 @@ func TestFetchUsesTheChartOnDisk(t *testing.T) {
 		t.Fatal("without helm, a remote chart can't be fetched")
 	}
 }
+
+// Each chart's values.yaml is read, with where its values sit in the top
+// chart's: under the dependency's alias when it has one, and a level down
+// for a subchart's subchart.
+func TestReadValuesPaths(t *testing.T) {
+	queue := packageChart(t, map[string]string{
+		"queue/Chart.yaml":  "apiVersion: v2\nname: queue\nversion: 1.0.0\n",
+		"queue/values.yaml": "image: {repository: nats}\n",
+	})
+	pkg := packageChart(t, map[string]string{
+		"web/Chart.yaml":                           "apiVersion: v2\nname: web\nversion: 1.0.0\ndependencies:\n  - {name: queue, alias: jobs}\n  - {name: cache}\n",
+		"web/values.yaml":                          "image: {repository: ghcr.io/acme/web}\n",
+		"web/charts/queue-1.0.0.tgz":               string(queue),
+		"web/charts/cache/Chart.yaml":              "apiVersion: v2\nname: cache\nversion: 1.0.0\ndependencies:\n  - {name: inner, alias: store}\n",
+		"web/charts/cache/values.yaml":             "image: {repository: redis}\n",
+		"web/charts/cache/charts/inner/Chart.yaml": "apiVersion: v2\nname: inner\nversion: 1.0.0\n",
+	})
+	path := filepath.Join(t.TempDir(), "web-1.0.0.tgz")
+	if err := os.WriteFile(path, pkg, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	charts, err := Read(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	for _, c := range charts {
+		got = append(got, c.Name+" @"+c.ValuesPath+" "+strings.TrimSpace(string(c.Values)))
+	}
+	want := []string{
+		"web @ image: {repository: ghcr.io/acme/web}",
+		"web/charts/queue @jobs image: {repository: nats}",
+		"web/charts/cache @cache image: {repository: redis}",
+		"web/charts/cache/charts/inner @cache.store ",
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("got %q\nwant %q", got, want)
+	}
+
+	dir := t.TempDir()
+	writeFiles(t, dir, map[string]string{
+		"Chart.yaml":            "apiVersion: v2\nname: web\nversion: 1.0.0\n",
+		"values.yaml":           "a: 1\n",
+		"charts/db/Chart.yaml":  "apiVersion: v2\nname: db\nversion: 1.0.0\n",
+		"charts/db/values.yaml": "b: 2\n",
+	})
+	if charts, err = Read(dir); err != nil || len(charts) != 2 || string(charts[0].Values) != "a: 1\n" ||
+		charts[1].ValuesPath != "db" || string(charts[1].Values) != "b: 2\n" {
+		t.Fatalf("a chart directory: %+v, %v", charts, err)
+	}
+}

@@ -7,6 +7,7 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -33,6 +34,10 @@ type Input struct {
 	// KubeVersion is the Kubernetes version charts render for, the drill
 	// cluster's.
 	KubeVersion string
+	// RegistryOverride, when set, also renders the charts with these values
+	// pointed at OverrideRegistry and reports the images that don't move
+	// there. "auto" means every value RegistryValues finds in the charts.
+	RegistryOverride []string
 }
 
 // Result is what a check found.
@@ -46,12 +51,21 @@ type Result struct {
 	Rendered []Image `json:"rendered"`
 	// Missing lists rendered images the bundle lacks.
 	Missing []Image `json:"missing"`
+	// Passed lists the images containers pass to their programs, in
+	// variables and flags named for an image, that no container runs. The
+	// programs start them at runtime, depending on their settings.
+	Passed []Passed `json:"passed,omitempty"`
 	// Annotation compares the images the charts declare with the rendered
 	// ones.
 	Annotation Annotation `json:"annotation"`
 	// Coverage is the configurations checked beyond the default one, with
 	// --configurations pairwise.
 	Coverage *Coverage `json:"coverage,omitempty"`
+	// RegistryValues are the charts' values that set an image registry or
+	// repository, with the value that points each at OverrideRegistry.
+	RegistryValues map[string]string `json:"registryValues,omitempty"`
+	// Override is the registry override check, with --registry-override.
+	Override *Override `json:"registryOverride,omitempty"`
 }
 
 // Coverage is a check across configurations of the charts' feature
@@ -122,6 +136,14 @@ type Image struct {
 	Workloads []string `json:"workloads"`
 }
 
+// Passed is an image containers pass to their programs, the workloads and
+// how they pass it, and whether the bundle has it.
+type Passed struct {
+	Image     string   `json:"image"`
+	Workloads []string `json:"workloads"`
+	InBundle  bool     `json:"inBundle"`
+}
+
 // Annotation is how the charts' helm.sh/images or artifacthub.io/images
 // annotations compare with the rendered images.
 type Annotation struct {
@@ -184,7 +206,7 @@ func run(ctx context.Context, in Input, pairwise bool) (*Result, error) {
 	seen := map[string]bool{} // workloads, by chart, of every configuration kept
 	// renderAll renders every chart with the overrides.
 	renderAll := func(overrides map[string]string) (*rendering, error) {
-		r := &rendering{images: map[string][]string{}}
+		r := &rendering{images: map[string][]string{}, passed: map[string][]string{}}
 		var workloads []Workload
 		for i, ref := range refs {
 			manifests, err := render(ctx, in, ref, paths[i], overrides)
@@ -204,11 +226,19 @@ func run(ctx context.Context, in Input, pairwise bool) (*Result, error) {
 			ref := canonical(img)
 			r.images[ref] = mergeSorted(r.images[ref], ws)
 		}
+		for img, ws := range PassedOf(workloads) {
+			ref := canonical(img)
+			r.passed[ref] = mergeSorted(r.passed[ref], ws)
+		}
 		return r, nil
 	}
+	passed := map[string][]string{}
 	keep := func(r *rendering) {
 		for img, ws := range r.images {
 			used[img] = mergeSorted(used[img], ws)
+		}
+		for img, ws := range r.passed {
+			passed[img] = mergeSorted(passed[img], ws)
 		}
 		for _, w := range r.workloads {
 			seen[w] = true
@@ -220,14 +250,23 @@ func run(ctx context.Context, in Input, pairwise bool) (*Result, error) {
 	}
 	keep(defaults)
 	res.Workloads = len(defaults.workloads)
+	var switches []Switch
 	if pairwise {
-		switches, err := drillSwitches(ctx, in, paths)
-		if err != nil {
+		if switches, err = drillSwitches(ctx, in, paths); err != nil {
 			return nil, err
 		}
 		before := len(seen)
 		res.Coverage = coverage(switches, defaults, renderAll, keep)
 		res.Workloads += len(seen) - before
+	}
+	res.RegistryValues = drillRegistryValues(paths)
+	if len(in.RegistryOverride) > 0 {
+		res.Override = override(in.RegistryOverride, res.RegistryValues, renderAll, pairwise, switches)
+	}
+	for _, img := range sortedKeys(passed) {
+		if _, runs := used[img]; !runs {
+			res.Passed = append(res.Passed, Passed{Image: img, Workloads: passed[img], InBundle: inBundle(img, in.Bundle)})
+		}
 	}
 	for _, img := range sortedKeys(used) {
 		res.Rendered = append(res.Rendered, Image{Image: img, Workloads: used[img]})
@@ -244,11 +283,81 @@ func run(ctx context.Context, in Input, pairwise bool) (*Result, error) {
 	for _, img := range sortedKeys(cmp.Undeclared) {
 		res.Annotation.Undeclared = append(res.Annotation.Undeclared, Image{Image: img, Workloads: cmp.Undeclared[img]})
 	}
-	res.Annotation.NotRendered = cmp.NotUsed
+	// A declared image a container passes to its program is named, though
+	// a passed image the annotation lacks isn't held against it: the
+	// program may never start it.
+	named := maps.Clone(used)
+	for img, ws := range passed {
+		named[img] = mergeSorted(named[img], ws)
+	}
+	res.Annotation.NotRendered = chartimages.Compare(declared, named).NotUsed
 	for _, bad := range cmp.Invalid {
 		res.Annotation.Problems = append(res.Annotation.Problems, fmt.Sprintf("the annotation lists %q, which isn't an image reference", bad))
 	}
 	return res, nil
+}
+
+// drillRegistryValues returns the registry values of every chart the drill
+// installs and of their subcharts, as the top chart's values address them.
+// The first chart to name a value gives its value: a chart's own values
+// come before its subcharts'. A chart whose values can't be read has none:
+// they only suggest what to override.
+func drillRegistryValues(charts []string) map[string]string {
+	found := map[string]string{}
+	for _, path := range charts {
+		tree, _ := chartimages.Read(path)
+		for _, c := range tree {
+			moved, err := RegistryValues(c.Values)
+			if err != nil {
+				continue
+			}
+			for k, v := range moved {
+				if c.ValuesPath != "" && !strings.HasPrefix(k, "global.") {
+					k = c.ValuesPath + "." + k
+				}
+				if _, ok := found[k]; !ok {
+					found[k] = v
+				}
+			}
+		}
+	}
+	return found
+}
+
+// override renders the charts with their registry values pointed at
+// OverrideRegistry: the named ones, or with "auto" every one the charts
+// have, so an image that doesn't move can't be moved with values at all.
+// With pairwise it renders every configuration of the switches that way
+// too, since an optional feature's image may ignore the override.
+func override(names []string, found map[string]string, renderAll func(map[string]string) (*rendering, error), pairwise bool, switches []Switch) *Override {
+	set := overrideSet(names, found)
+	o := &Override{Set: settings(set), Registry: OverrideRegistry, NotMoved: []Image{}}
+	defaults, err := renderAll(set)
+	if err != nil {
+		o.Error = err.Error()
+		return o
+	}
+	images := map[string][]string{}
+	keep := func(r *rendering) {
+		o.Configurations++
+		for _, m := range []map[string][]string{r.images, r.passed} {
+			for img, ws := range m {
+				images[img] = mergeSorted(images[img], ws)
+			}
+		}
+	}
+	keep(defaults)
+	if pairwise {
+		withSet := func(settings map[string]string) (*rendering, error) {
+			merged := maps.Clone(settings)
+			maps.Copy(merged, set)
+			return renderAll(merged)
+		}
+		coverage(switches, defaults, withSet, keep)
+	}
+	o.Images = len(images)
+	o.NotMoved = notMoved(images)
+	return o
 }
 
 // drillSwitches returns the feature switches of every chart the drill
@@ -276,7 +385,10 @@ func drillSwitches(ctx context.Context, in Input, charts []string) ([]Switch, er
 // rendering is what a configuration renders: each image, canonical, with the
 // workloads that name it, and the workloads by chart.
 type rendering struct {
-	images    map[string][]string
+	images map[string][]string
+	// passed maps the images containers pass to their programs, which
+	// aren't in images, to the workloads and how they pass them.
+	passed    map[string][]string
 	workloads []string
 }
 
@@ -636,6 +748,7 @@ func (r *Result) Text(w io.Writer) {
 			p("  - %s · %s\n", m.Image, strings.Join(m.Workloads, ", "))
 		}
 	}
+	r.passedText(p)
 	a := r.Annotation
 	switch {
 	case !a.Annotated:
@@ -654,6 +767,7 @@ func (r *Result) Text(w io.Writer) {
 	for _, problem := range a.Problems {
 		p("  warning: %s\n", problem)
 	}
+	r.overrideText(p)
 	if c := r.Coverage; c != nil {
 		rendered := 0
 		for _, cfg := range c.Configurations {
@@ -706,7 +820,68 @@ func (r *Result) Text(w io.Writer) {
 			}
 		}
 	}
-	p("\nThis check reads rendered manifests only. Images chosen at runtime, such as the ones operators create, and network calls need a drill: gapdrill run.\n")
+	p("\nThis check reads rendered manifests only. Images chosen at runtime that aren't passed in a variable or flag named for an image, such as most that operators create, and network calls need a drill: gapdrill run.\n")
+}
+
+func (r *Result) passedText(p func(string, ...any)) {
+	var missing []Passed
+	for _, pi := range r.Passed {
+		if !pi.InBundle {
+			missing = append(missing, pi)
+		}
+	}
+	n := len(r.Passed)
+	switch {
+	case n == 0:
+	case len(missing) == 0:
+		p("\n✓ The %d image%s containers pass to their programs %s in the bundle too.\n", n, plural(n), map[bool]string{true: "is", false: "are"}[n == 1])
+	default:
+		which := fmt.Sprintf("%d of the %d images", len(missing), n)
+		if len(missing) == n {
+			which = fmt.Sprintf("The %d image%s", n, plural(n))
+		}
+		p("\n⚠ %s containers pass to their programs %s in the bundle. The programs start them at runtime, depending on their settings; --require-passed-images fails the check on them:\n",
+			which, map[bool]string{true: "isn't", false: "aren't"}[len(missing) == 1])
+		for _, m := range missing {
+			p("  - %s · %s\n", m.Image, strings.Join(m.Workloads, ", "))
+		}
+	}
+}
+
+func (r *Result) overrideText(p func(string, ...any)) {
+	o := r.Override
+	if o == nil {
+		if n := len(r.RegistryValues); n > 0 {
+			p("\nA site can point images at its own registry with %d value%s, such as %s. To check that they move every image: --registry-override auto\n",
+				n, plural(n), sortedKeys(r.RegistryValues)[0])
+		}
+		return
+	}
+	switch n := len(o.Set); {
+	case n == 0:
+		p("\nRegistry override: the chart%s %s no registry or image repository values, so every image keeps its registry.\n",
+			plural(len(r.Charts)), map[bool]string{true: "has", false: "have"}[len(r.Charts) == 1])
+	case n <= 4:
+		p("\nRegistry override: %s.\n", andList(o.Set))
+	default:
+		p("\nRegistry override: %d values pointed at %s, such as %s (--json lists them).\n", n, o.Registry, o.Set[0])
+	}
+	if o.Configurations > 1 {
+		p("  Rendered in %d configurations: the default and every pairwise one that renders.\n", o.Configurations)
+	}
+	switch {
+	case o.Error != "":
+		p("⚠ The chart%s didn't render with the override: %s\n", plural(len(r.Charts)), oneLine(o.Error))
+	case len(o.NotMoved) == 0:
+		p("✓ Every image the chart%s render%s moves to the site's registry.\n", plural(len(r.Charts)), map[bool]string{true: "s", false: ""}[len(r.Charts) == 1])
+	default:
+		n := len(o.NotMoved)
+		p("✗ %d of %d image%s still name%s another registry, so a site that serves images only from its own registry can't pull %s:\n",
+			n, o.Images, plural(o.Images), map[bool]string{true: "s", false: ""}[n == 1], map[bool]string{true: "it", false: "them"}[n == 1])
+		for _, m := range o.NotMoved {
+			p("  - %s · %s\n", m.Image, strings.Join(m.Workloads, ", "))
+		}
+	}
 }
 
 // oneLine fits a render error, which Helm may spread over many lines, on

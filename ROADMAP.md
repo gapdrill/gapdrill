@@ -88,16 +88,33 @@ that aren't scheduled yet are in [docs/ideas.md](docs/ideas.md).
 - **Offline-only failures.** `gapdrill run --control` runs a failed drill
   again online and marks each failure as offline-only or not, so a finding
   reports its cause ([design](docs/design/0012-control-run.md)).
-- Hauler store input.
-- Blocked connections attributed to the pods that made them.
+- **Registry overrides, proven.** `gapdrill check --registry-override` points
+  a chart's registry, repository and image values at a site registry and
+  names every image that still points elsewhere, and the check reads the
+  images containers pass to operators in variables and flags
+  ([design](docs/design/0013-registry-override-check.md)).
+
+## v0.6: the networks sites really have
+
+Few disconnected sites have no network at all. Most allow a few hosts, a
+proxy, or only their own registry.
+
 - Restricted networks: proxies and allow-lists
   ([idea 6](docs/ideas.md#6-restricted-networks-proxies-and-allow-lists)).
-- Operator workflows: apply manifests and wait for conditions.
+- The smallest allow-list a release needs, found by delta debugging over the
+  hosts a learn run saw and written as a NetworkPolicy and a firewall list
+  ([idea 17](docs/ideas.md#17-the-smallest-allow-list)).
+- Registry override drills: no containerd mirrors, and only the site
+  registry's name resolves
+  ([idea 14](docs/ideas.md#14-registry-override-drills)).
+- Blocked connections attributed to the pods that made them.
 
-## v0.6: more places to run
+## v0.7: more places to run
 
 - Podman, and k3s through k3d, next to kind.
 - Multi-architecture runs.
+- Hauler store input.
+- Operator workflows: apply manifests and wait for conditions.
 - Drills in an existing cluster
   ([idea 11](docs/ideas.md#11-drills-in-an-existing-cluster)), after research.
 

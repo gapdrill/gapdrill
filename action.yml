@@ -44,6 +44,16 @@ inputs:
       compared, fail only on findings the base branch's run didn't have, so a
       change that leaves a known problem alone can pass.
     default: any
+  check:
+    description: >-
+      Before the drill, run gapdrill check, which compares the images the
+      charts render with the bundle in seconds and without a cluster. default
+      renders the drill's values; pairwise also every pair of the charts'
+      feature switch settings, naming the setting that brings in each image.
+      The result goes to the job summary and check.json. With fail-on any, a
+      check that finds a missing image fails the action after the drill.
+      false skips it.
+    default: "false"
   attest:
     description: >-
       After a passed drill, sign an in-toto attestation that the delivery
@@ -71,6 +81,12 @@ outputs:
   new-findings:
     description: true or false when the run was compared with the base branch's; empty otherwise.
     value: ${{ steps.run.outputs.new-findings }}
+  check-exit-code:
+    description: >-
+      The exit code of gapdrill check, with check: 0 every rendered image is
+      in the bundle, 1 one isn't, 2 the charts couldn't be rendered. Empty
+      without check.
+    value: ${{ steps.check.outputs.exit-code }}
   attestation-bundle:
     description: Path to the signed attestation's Sigstore bundle, with attest; empty otherwise.
     value: ${{ steps.attest-keep.outputs.bundle }}
@@ -101,6 +117,16 @@ runs:
         VERSION: ${{ steps.resolve.outputs.version }}
       run: bash "$GITHUB_ACTION_PATH/action/install.sh"
 
+    - name: Check the rendered images
+      id: check
+      if: inputs.check != 'false'
+      shell: bash
+      env:
+        CHECK: ${{ inputs.check }}
+        DRILL: ${{ inputs.drill }}
+        REPORT_DIR: ${{ inputs.report-dir }}
+      run: bash "$GITHUB_ACTION_PATH/action/check.sh"
+
     - name: Run the drill
       id: run
       shell: bash
@@ -108,6 +134,7 @@ runs:
         DRILL: ${{ inputs.drill }}
         REPORT_DIR: ${{ inputs.report-dir }}
         ARGS: ${{ inputs.args }}
+        CHECK_CODE: ${{ steps.check.outputs.exit-code }}
         COMPARE: ${{ inputs.compare }}
         COMMENT: ${{ inputs.comment }}
         FAIL_ON: ${{ inputs.fail-on }}

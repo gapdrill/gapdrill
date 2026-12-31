@@ -8,7 +8,8 @@
 #
 # It exits with gapdrill's exit code, except that with FAIL_ON=new a pull
 # request whose run was compared fails only on findings the base run didn't
-# have and on operations that newly fail.
+# have and on operations that newly fail. With FAIL_ON=any, a check (see
+# check.sh) that found a missing image or couldn't render fails it too.
 set -uo pipefail
 
 invalid() {
@@ -57,5 +58,9 @@ if [[ ${COMPARE:-true} == true && ${GITHUB_EVENT_NAME:-} == pull_request* ]] && 
       result=$compared
     fi
   fi
+fi
+if [[ ${FAIL_ON:-any} == any && ${CHECK_CODE:-0} =~ ^[12]$ ]] && ((result == 0)); then
+  echo "::error::gapdrill check found images the bundle lacks, or couldn't render the charts; see the job summary"
+  result=1
 fi
 exit "$result"

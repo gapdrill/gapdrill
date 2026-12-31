@@ -62,6 +62,7 @@ commit SHAs), and follow the same convention.
 | `fail-on` | `any` | v0.3.0+. `new` fails a compared pull request only on new findings and newly failing operations |
 | `attest` | `false` | v0.5.0+. After a passed drill, sign an in-toto attestation that the delivery passed it (actions/attest, Sigstore); needs `id-token: write` and `attestations: write` |
 | `attest-subject` | | v0.5.0+. The file the attestation is about; an archive or package drill defaults to it, an image list drill needs it |
+| `check` | `false` | v0.5.0+. `default` or `pairwise` runs `gapdrill check --configurations <value>` before the drill (see "Check before the drill") |
 
 ## Outputs
 
@@ -73,9 +74,33 @@ commit SHAs), and follow the same convention.
 | `new-findings` | v0.3.0+. `true` or `false` when the run was compared, and empty otherwise |
 | `attestation-bundle` | v0.5.0+. Path to the signed attestation's Sigstore bundle, with `attest` |
 | `attestation-url` | v0.5.0+. The attestation on GitHub, with `attest` |
+| `check-exit-code` | v0.5.0+. With `check`: `0` every rendered image is in the bundle, `1` one isn't, `2` the charts couldn't be rendered |
 
 To act on the outputs in a later step, give the action an `id`, add
 `continue-on-error: true`, and read `steps.<id>.outputs.verdict`.
+
+## Check before the drill
+
+From v0.5.0, `check: default` or `check: pairwise` runs `gapdrill check`
+before the drill. It renders the charts without a cluster and compares their
+images with the bundle in seconds; `pairwise` also covers every pair of the
+charts' feature switch settings and names the setting that brings in each
+image. The Action:
+
+- prints the result to the log and adds it to the job summary;
+- writes `check.json` to the report directory, so it's uploaded with the
+  report;
+- still runs the drill, so the report has the full evidence;
+- with `fail-on: any`, fails the job when the check finds a missing image or
+  can't render the charts, even if the drill passed. With `fail-on: new`, the
+  check only informs.
+
+```yaml
+      - uses: gapdrill/gapdrill@v0.5.0
+        with:
+          drill: gapdrill.yaml
+          check: pairwise
+```
 
 ## Comparing pull requests
 

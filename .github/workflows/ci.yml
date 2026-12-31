@@ -35,12 +35,16 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        go: ["1.26.x", "1.27.x"]
+        # minimum is the Go release go.mod asks for, so a dependency update
+        # that raises it can't leave CI testing a Go that can't build the
+        # module; stable is the newest release.
+        go: [minimum, stable]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
-          go-version: ${{ matrix.go }}
+          go-version-file: ${{ matrix.go == 'minimum' && 'go.mod' || '' }}
+          go-version: ${{ matrix.go == 'stable' && 'stable' || '' }}
       - run: go vet ./...
       - run: go test -race -count=1 ./...
       - run: go build -o /dev/null ./cmd/gapdrill

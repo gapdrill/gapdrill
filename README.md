@@ -64,7 +64,7 @@ Releases are signed and include SBOMs; [docs/releasing.md](docs/releasing.md#ver
 shows how to verify one. On macOS, download with `curl` as above: a file
 downloaded in a browser is quarantined by Gatekeeper.
 
-Or build it with Go 1.26 or later:
+Or build it with Go 1.27 or later:
 
 ```sh
 go install github.com/gapdrill/gapdrill/cmd/gapdrill@latest

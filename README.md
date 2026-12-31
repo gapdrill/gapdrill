@@ -143,6 +143,27 @@ Registry override: global.imageRegistry=registry.gapdrill.invalid.
 With `--configurations pairwise`, every configuration is checked that way
 too. [Design](docs/design/0013-registry-override-check.md)
 
+Umbrella charts such as Big Bang, and app-of-apps charts, deploy other charts
+through Flux HelmReleases or Argo CD Applications, and `helm template` shows
+those objects, not their workloads. `--follow-releases` fetches each
+release's chart from the Helm repository, OCI registry or git repository it
+names, renders it with the values the chart gives it, and checks those images
+too. For Big Bang 4.4.0 that's 20 releases, 47 workloads and 37 images
+instead of none:
+
+```sh
+gapdrill check --chart ./bigbang/chart --images images.txt --follow-releases
+```
+
+```text
+Followed releases (20), rendered with the values the chart gives them; their images are checked above:
+  - HelmRelease bigbang/kyverno · ./chart in https://repo1.dso.mil/big-bang/product/packages/kyverno.git @ 3.10.0-bb.7 · 13 workloads
+  - HelmRelease bigbang/monitoring · ./chart in https://repo1.dso.mil/big-bang/product/packages/monitoring.git @ 96.7.0-bb.0 · 3 workloads
+  …
+```
+
+[Design](docs/design/0014-follow-releases.md)
+
 Not sure what belongs in the bundle? A learn run lets the nodes pull images
 the bundle lacks from their registries (the pods stay offline), then writes
 every image the release pulled to `gapdrill-report/images.learned.txt`, with

@@ -51,8 +51,9 @@ host; only the cluster is offline.
    **Version check.** v0.1.0 supports strict drills and the GitHub Action.
    Learn mode and CLI comparison require v0.2.0 or later, and `gapdrill check`
    v0.4.0. Attestations, `check --configurations pairwise`,
-   `check --registry-override` and `run --control` require v0.5.0. Check
-   `gapdrill version` and the commands' `--help` on the installed binary.
+   `check --registry-override` and `run --control` require v0.5.0, and
+   `check --follow-releases` v0.6.0. Check `gapdrill version` and the
+   commands' `--help` on the installed binary.
 2. **Budget the time.** A drill takes minutes: the demo takes about three,
    mostly creating the cluster. `--timeout` (default `30m`) bounds the whole
    drill. Give the command a timeout longer than that, or run it in the
@@ -67,6 +68,7 @@ host; only the cluster is offline.
 |---|---|
 | Get a fast first answer, no Docker needed (v0.4.0+) | `gapdrill check --chart CHART --images images.txt`: compares rendered images with the bundle in seconds; exit 1 names the missing ones |
 | Check the images optional features need (v0.5.0+) | `gapdrill check --chart CHART --images images.txt --configurations pairwise`: flips each feature switch and covers every pair of settings; names the setting that brings in each image and the combinations that don't render |
+| Check an umbrella or app-of-apps chart, such as Big Bang, whose Flux HelmReleases or Argo CD Applications deploy other charts (v0.6.0+) | Add `--follow-releases` to `gapdrill check`: fetches each release's chart, renders it with the values the chart gives it, and checks its images too; the check exits 2 when a release can't be fetched or rendered |
 | Check that a registry override such as `global.imageRegistry` moves every image (v0.5.0+) | `gapdrill check --chart CHART --images images.txt --registry-override auto` (or the value names): lists every image, including ones passed to operators in variables and flags, that still names another registry |
 | Know whether a chart works offline | `gapdrill run --chart CHART --images images.txt` |
 | Tell offline failures from others (v0.5.0+) | Add `--control`: a failed drill runs again online, and `report.json`'s `control.operations[].cause` says `offline` or `notOffline` for each failure |

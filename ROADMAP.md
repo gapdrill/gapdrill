@@ -94,7 +94,21 @@ that aren't scheduled yet are in [docs/ideas.md](docs/ideas.md).
   images containers pass to operators in variables and flags
   ([design](docs/design/0013-registry-override-check.md)).
 
-## v0.6: the networks sites really have
+## v0.6: the platforms sites install with
+
+Many disconnected sites don't install charts one at a time. They deploy an
+umbrella chart such as Big Bang, whose GitOps objects install the rest, or a
+Zarf package.
+
+- **Umbrella and GitOps charts.** `gapdrill check --follow-releases` renders
+  the charts that a chart's Flux HelmReleases and Argo CD Applications deploy,
+  with the values it gives them, and checks their images too: for Big Bang
+  4.4.0, 20 releases and 37 images where `helm template` shows none
+  ([design](docs/design/0014-follow-releases.md)).
+- Zarf package deploys, drilled: `zarf package deploy` itself as the
+  operation, with Zarf's own registry, offline.
+
+## v0.7: the networks sites really have
 
 Few disconnected sites have no network at all. Most allow a few hosts, a
 proxy, or only their own registry.
@@ -109,7 +123,7 @@ proxy, or only their own registry.
   ([idea 14](docs/ideas.md#14-registry-override-drills)).
 - Blocked connections attributed to the pods that made them.
 
-## v0.7: more places to run
+## v0.8: more places to run
 
 - Podman, and k3s through k3d, next to kind.
 - Multi-architecture runs.

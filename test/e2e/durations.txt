@@ -13,3 +13,4 @@ TestDrillShippedOCIArchive 70
 TestDrillZarfPackage 70
 TestFixedDemoDrillPasses 64
 TestCheckFindsTheDemosMissingImageWithoutACluster 5
+TestCheckFollowsReleasesFromPublicSources 5

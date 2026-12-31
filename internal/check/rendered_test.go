@@ -77,6 +77,47 @@ func TestRenderedWorkloads(t *testing.T) {
 	}
 }
 
+// Istio's gateway charts name the proxy's image "auto" in pods Istio
+// injects, and the injector replaces it; elsewhere "auto" is an image.
+func TestIstioInjectedImage(t *testing.T) {
+	got, err := RenderedWorkloads(`kind: Deployment
+metadata: {name: gateway}
+spec:
+  template:
+    metadata: {annotations: {inject.istio.io/templates: gateway}}
+    spec: {containers: [{name: istio-proxy, image: auto}]}
+---
+kind: Pod
+metadata: {name: labelled, labels: {sidecar.istio.io/inject: "true"}}
+spec: {containers: [{name: istio-proxy, image: auto}, {name: app, image: "web:1"}]}
+---
+kind: CronJob
+metadata: {name: annotated}
+spec: {jobTemplate: {spec: {template: {metadata: {annotations: {sidecar.istio.io/inject: "true"}}, spec: {containers: [{name: p, image: auto}]}}}}}
+---
+kind: Deployment
+metadata: {name: opted-out}
+spec:
+  template:
+    metadata: {labels: {sidecar.istio.io/inject: "false"}}
+    spec: {containers: [{name: c, image: auto}]}
+---
+kind: Deployment
+metadata: {name: plain, annotations: {inject.istio.io/templates: gateway}}
+spec: {template: {spec: {containers: [{name: c, image: auto}]}}}
+`)
+	want := []Workload{
+		{Name: "Deployment gateway"},
+		{Name: "Pod labelled", Images: []string{"web:1"}},
+		{Name: "CronJob annotated"},
+		{Name: "Deployment opted-out", Images: []string{"auto"}},
+		{Name: "Deployment plain", Images: []string{"auto"}},
+	}
+	if err != nil || !reflect.DeepEqual(got, want) {
+		t.Fatalf("got %+v, %v\nwant %+v", got, err, want)
+	}
+}
+
 func TestImagesOf(t *testing.T) {
 	got := ImagesOf([]Workload{
 		{Name: "Job b", Images: []string{"busybox:1"}},

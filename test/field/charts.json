@@ -11,5 +11,5 @@
   {"name": "crossplane", "repo": "https://charts.crossplane.io/stable", "chart": "crossplane"},
   {"name": "cloudnative-pg", "repo": "https://cloudnative-pg.github.io/charts", "chart": "cloudnative-pg"},
   {"name": "kubescape", "repo": "https://kubescape.github.io/helm-charts", "chart": "kubescape-operator", "set": ["clusterName=gapdrill"]},
-  {"name": "kubescape-offline", "repo": "https://kubescape.github.io/helm-charts", "chart": "kubescape-operator", "set": ["clusterName=gapdrill", "grypeOfflineDB.enabled=true", "capabilities.kubescapeOffline=enable"]}
+  {"name": "kubescape-offline", "repo": "https://kubescape.github.io/helm-charts", "chart": "kubescape-operator", "set": ["clusterName=gapdrill", "ksNamespace=kubescape-offline", "grypeOfflineDB.enabled=true", "capabilities.kubescapeOffline=enable"]}
 ]

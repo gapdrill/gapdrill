@@ -95,13 +95,19 @@ func workload(obj map[string]any) (Workload, bool) {
 	name, _ := lookup(obj, "metadata", "name").(string)
 	spec, _ := lookup(obj, path...).(map[string]any)
 	w := Workload{Name: kind + " " + name}
+	meta, _ := lookup(obj, append(slices.Clone(path[:len(path)-1]), "metadata")...).(map[string]any)
+	injected := istioInjected(meta)
 	seen := map[string]bool{}
 	passed := map[PassedImage]bool{}
 	for _, field := range []string{"initContainers", "containers"} {
 		containers, _ := spec[field].([]any)
 		for _, c := range containers {
 			cm, _ := c.(map[string]any)
-			if image, _ := cm["image"].(string); strings.TrimSpace(image) != "" && !seen[image] {
+			image, _ := cm["image"].(string)
+			if injected && strings.TrimSpace(image) == "auto" {
+				image = "" // Istio's injector puts its proxy image there
+			}
+			if strings.TrimSpace(image) != "" && !seen[image] {
 				seen[image] = true
 				w.Images = append(w.Images, strings.TrimSpace(image))
 			}
@@ -114,6 +120,21 @@ func workload(obj map[string]any) (Workload, bool) {
 		}
 	}
 	return w, true
+}
+
+// istioInjected reports whether Istio injects its proxy into a pod, given
+// the pod template's metadata. Istio's gateway charts name the proxy
+// container's image "auto", which the injector replaces.
+func istioInjected(meta map[string]any) bool {
+	if _, ok := lookup(meta, "annotations", "inject.istio.io/templates").(string); ok {
+		return true
+	}
+	for _, field := range []string{"labels", "annotations"} {
+		if v, _ := lookup(meta, field, "sidecar.istio.io/inject").(string); v == "true" {
+			return true
+		}
+	}
+	return false
 }
 
 // passedImages finds the images a container passes to its program: the

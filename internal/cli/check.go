@@ -22,7 +22,7 @@ import (
 func newCheck(stdout io.Writer) *cobra.Command {
 	var auto autoFlags
 	var path string
-	var asJSON, declared, requirePassed bool
+	var asJSON, declared, requirePassed, followReleases bool
 	var configurations, registryOverride string
 	cmd := &cobra.Command{
 		Use:   "check",
@@ -60,17 +60,27 @@ example. The check lists the ones in variables and flags whose names mention an
 image and warns about those the bundle lacks; --require-passed-images fails on
 them.
 
+Umbrella charts such as Big Bang, and app-of-apps charts, deploy other charts
+through Flux HelmReleases or Argo CD Applications, whose images helm template
+doesn't show. With --follow-releases, the check fetches those charts from the
+Helm repository, OCI registry or git repository the objects name, renders them
+with the values the chart gives them (a HelmRelease's valuesFrom ConfigMaps and
+Secrets and its values; an Application's helm values, value files and
+parameters), and checks their images too, three levels deep.
+
 Exit codes: 0 every rendered image is in the bundle; 1 a rendered image isn't,
 or, with --require-declared-images, the annotation is missing or incomplete,
 or, with --require-passed-images, a passed image isn't in the bundle,
 or, with --registry-override, an image doesn't move to the site's registry;
-2 the chart couldn't be rendered; 3 invalid input.`,
+2 the chart, or with --follow-releases a release it deploys, couldn't be
+rendered; 3 invalid input.`,
 		Example: `  gapdrill check                                       # reads ./gapdrill.yaml
   gapdrill check --chart ./charts/web --images images.txt
   gapdrill check --chart ./charts/web --zarf-package zarf-package-web-amd64-1.0.0.tar.zst --json
   gapdrill check --configurations pairwise             # also the images optional features need
   gapdrill check --registry-override auto              # does the chart's registry value move every image?
-  gapdrill check --registry-override privateRegistry.registryUrl`,
+  gapdrill check --registry-override privateRegistry.registryUrl
+  gapdrill check --follow-releases                     # also the charts its HelmReleases and Applications deploy`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			var d *spec.Drill
@@ -100,7 +110,7 @@ or, with --registry-override, an image doesn't move to the site's registry;
 			if err != nil {
 				return errors.New("helm isn't on PATH; the check renders the chart with it")
 			}
-			in := check.Input{Drill: d, Bundle: images, HelmBin: helmBin, KubeVersion: runner.KubeVersion(d)}
+			in := check.Input{Drill: d, Bundle: images, HelmBin: helmBin, KubeVersion: runner.KubeVersion(d), FollowReleases: followReleases}
 			if cmd.Flags().Changed("registry-override") {
 				if in.RegistryOverride, err = registryValues(registryOverride); err != nil {
 					return err
@@ -131,6 +141,9 @@ or, with --registry-override, an image doesn't move to the site's registry;
 			if o := res.Override; o != nil && o.Error != "" {
 				return exitError{runner.ExitError}
 			}
+			if slices.ContainsFunc(res.Releases, func(r check.Release) bool { return r.Error != "" }) {
+				return exitError{runner.ExitError}
+			}
 			a := res.Annotation
 			passedMissing := slices.ContainsFunc(res.Passed, func(p check.Passed) bool { return !p.InBundle })
 			if len(res.Missing) > 0 || (declared && (!a.Annotated || len(a.Undeclared) > 0 || len(a.Problems) > 0)) ||
@@ -147,6 +160,7 @@ or, with --registry-override, an image doesn't move to the site's registry;
 	f.StringVar(&configurations, "configurations", "default", "default renders the drill's values; pairwise also renders each feature switch flipped and configurations that cover every pair of switch settings")
 	f.BoolVar(&declared, "require-declared-images", false, "also fail when the chart's image annotation is missing or doesn't list every rendered image")
 	f.BoolVar(&requirePassed, "require-passed-images", false, "also fail when an image a container passes to its program, in a variable or flag named for an image, isn't in the bundle")
+	f.BoolVar(&followReleases, "follow-releases", false, "also render and check the charts of the Flux HelmReleases and Argo CD Applications the chart deploys")
 	f.StringVar(&registryOverride, "registry-override", "", "also check that the chart values that set the image registry (comma-separated, or auto) move every image to a site's registry")
 	return cmd
 }

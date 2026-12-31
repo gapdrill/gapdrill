@@ -38,6 +38,10 @@ type Input struct {
 	// pointed at OverrideRegistry and reports the images that don't move
 	// there. "auto" means every value RegistryValues finds in the charts.
 	RegistryOverride []string
+	// FollowReleases also renders the charts of the Flux HelmReleases and
+	// Argo CD Applications the charts deploy, with the values they give
+	// them, and checks those images too.
+	FollowReleases bool
 }
 
 // Result is what a check found.
@@ -66,6 +70,13 @@ type Result struct {
 	RegistryValues map[string]string `json:"registryValues,omitempty"`
 	// Override is the registry override check, with --registry-override.
 	Override *Override `json:"registryOverride,omitempty"`
+	// Releases lists the releases the charts deploy through Flux
+	// HelmReleases and Argo CD Applications, with --follow-releases: their
+	// charts render too, and their workloads count among the charts'.
+	Releases []Release `json:"releases,omitempty"`
+	// Unfollowed counts the HelmReleases and Applications the charts deploy
+	// when they aren't followed.
+	Unfollowed int `json:"unfollowedReleases,omitempty"`
 }
 
 // Coverage is a check across configurations of the charts' feature
@@ -204,10 +215,15 @@ func run(ctx context.Context, in Input, pairwise bool) (*Result, error) {
 
 	used := map[string][]string{}
 	seen := map[string]bool{} // workloads, by chart, of every configuration kept
-	// renderAll renders every chart with the overrides.
+	var follow *follower
+	if in.FollowReleases {
+		follow = newFollower(ctx, in, tmp)
+	}
+	// renderAll renders every chart with the overrides, and the releases
+	// they deploy when following them.
 	renderAll := func(overrides map[string]string) (*rendering, error) {
-		r := &rendering{images: map[string][]string{}, passed: map[string][]string{}}
-		var workloads []Workload
+		r := &rendering{}
+		var own, nested []Workload
 		for i, ref := range refs {
 			manifests, err := render(ctx, in, ref, paths[i], overrides)
 			if err != nil {
@@ -217,22 +233,34 @@ func run(ctx context.Context, in Input, pairwise bool) (*Result, error) {
 			if err != nil {
 				return nil, fmt.Errorf("chart %s: %w", ref.Chart, err)
 			}
-			for _, w := range ws {
+			var deployed []Workload
+			if follow != nil {
+				// A release that doesn't render doesn't stop the configuration:
+				// its error is reported with it.
+				var rs []Release
+				deployed, rs = follow.follow(manifests, d.Release.Namespace, 0, nil)
+				r.releases = append(r.releases, rs...)
+			} else if deps, err := gitopsReleases(manifests, d.Release.Namespace); err == nil {
+				r.unfollowed += len(deps)
+			}
+			for _, w := range append(slices.Clone(ws), deployed...) {
 				r.workloads = append(r.workloads, ref.Chart+"\x00"+w.Name)
 			}
-			workloads = append(workloads, ws...)
+			own = append(own, ws...)
+			nested = append(nested, deployed...)
 		}
-		for img, ws := range ImagesOf(workloads) {
-			ref := canonical(img)
-			r.images[ref] = mergeSorted(r.images[ref], ws)
-		}
-		for img, ws := range PassedOf(workloads) {
-			ref := canonical(img)
-			r.passed[ref] = mergeSorted(r.passed[ref], ws)
+		r.images, r.passed = imagesAndPassed(append(slices.Clone(own), nested...))
+		r.own = r.images
+		if len(nested) > 0 {
+			r.own, _ = imagesAndPassed(own)
 		}
 		return r, nil
 	}
 	passed := map[string][]string{}
+	// ownUsed are the images the drill's charts render themselves, not
+	// through the releases they deploy.
+	ownUsed := map[string][]string{}
+	releases := map[string]Release{}
 	keep := func(r *rendering) {
 		for img, ws := range r.images {
 			used[img] = mergeSorted(used[img], ws)
@@ -240,9 +268,13 @@ func run(ctx context.Context, in Input, pairwise bool) (*Result, error) {
 		for img, ws := range r.passed {
 			passed[img] = mergeSorted(passed[img], ws)
 		}
+		for img, ws := range r.own {
+			ownUsed[img] = mergeSorted(ownUsed[img], ws)
+		}
 		for _, w := range r.workloads {
 			seen[w] = true
 		}
+		mergeReleases(releases, r.releases)
 	}
 	defaults, err := renderAll(nil)
 	if err != nil {
@@ -258,6 +290,11 @@ func run(ctx context.Context, in Input, pairwise bool) (*Result, error) {
 		before := len(seen)
 		res.Coverage = coverage(switches, defaults, renderAll, keep)
 		res.Workloads += len(seen) - before
+	}
+	if follow != nil {
+		res.Releases = sortedReleases(releases)
+	} else {
+		res.Unfollowed = defaults.unfollowed
 	}
 	res.RegistryValues = drillRegistryValues(paths)
 	if len(in.RegistryOverride) > 0 {
@@ -279,7 +316,9 @@ func run(ctx context.Context, in Input, pairwise bool) (*Result, error) {
 			res.Coverage.Dependent[i].InBundle = inBundle(res.Coverage.Dependent[i].Image, in.Bundle)
 		}
 	}
-	cmp := chartimages.Compare(declared, used)
+	// The charts' annotations needn't declare the images of the releases
+	// they deploy, though they may.
+	cmp := chartimages.Compare(declared, ownUsed)
 	for _, img := range sortedKeys(cmp.Undeclared) {
 		res.Annotation.Undeclared = append(res.Annotation.Undeclared, Image{Image: img, Workloads: cmp.Undeclared[img]})
 	}
@@ -390,6 +429,27 @@ type rendering struct {
 	// aren't in images, to the workloads and how they pass them.
 	passed    map[string][]string
 	workloads []string
+	// own is images without the workloads of followed releases.
+	own map[string][]string
+	// releases are the releases followed; unfollowed counts the ones found
+	// when they aren't followed.
+	releases   []Release
+	unfollowed int
+}
+
+// imagesAndPassed maps the images workloads run, and the images they pass
+// to their programs, canonical, to the workloads.
+func imagesAndPassed(workloads []Workload) (images, passed map[string][]string) {
+	images, passed = map[string][]string{}, map[string][]string{}
+	for img, ws := range ImagesOf(workloads) {
+		ref := canonical(img)
+		images[ref] = mergeSorted(images[ref], ws)
+	}
+	for img, ws := range PassedOf(workloads) {
+		ref := canonical(img)
+		passed[ref] = mergeSorted(passed[ref], ws)
+	}
+	return images, passed
 }
 
 // maxConflicts bounds the configurations that coverage narrows down to the
@@ -749,6 +809,7 @@ func (r *Result) Text(w io.Writer) {
 		}
 	}
 	r.passedText(p)
+	r.releasesText(p)
 	a := r.Annotation
 	switch {
 	case !a.Annotated:
@@ -845,6 +906,53 @@ func (r *Result) passedText(p func(string, ...any)) {
 		for _, m := range missing {
 			p("  - %s · %s\n", m.Image, strings.Join(m.Workloads, ", "))
 		}
+	}
+}
+
+func (r *Result) releasesText(p func(string, ...any)) {
+	if r.Releases == nil {
+		if n := r.Unfollowed; n > 0 {
+			p("\nThe chart%s deploy%s %d release%s through Flux HelmReleases or Argo CD Applications, whose images this check doesn't see. To render their charts too: --follow-releases\n",
+				plural(len(r.Charts)), map[bool]string{true: "s", false: ""}[len(r.Charts) == 1], n, plural(n))
+		}
+		return
+	}
+	if len(r.Releases) == 0 {
+		p("\nFollowed releases: the chart%s deploy%s no Flux HelmReleases or Argo CD Applications.\n",
+			plural(len(r.Charts)), map[bool]string{true: "s", false: ""}[len(r.Charts) == 1])
+		return
+	}
+	var failed, skipped int
+	for _, rel := range r.Releases {
+		switch {
+		case rel.Error != "":
+			failed++
+		case rel.Skipped != "":
+			skipped++
+		}
+	}
+	n := len(r.Releases)
+	p("\nFollowed releases (%d), rendered with the values the chart%s give%s them; their images are checked above:\n",
+		n, plural(len(r.Charts)), map[bool]string{true: "s", false: ""}[len(r.Charts) == 1])
+	for _, rel := range r.Releases {
+		switch {
+		case rel.Error != "":
+			p("  ✗ %s couldn't be rendered: %s\n", rel.Owner, oneLine(rel.Error))
+		case rel.Skipped != "":
+			p("  ⚠ %s isn't followed: %s\n", rel.Owner, rel.Skipped)
+		default:
+			p("  - %s · %s · %d workload%s\n", rel.Owner, rel.Source, rel.Workloads, plural(rel.Workloads))
+		}
+		if rel.Note != "" {
+			p("    note: %s\n", rel.Note)
+		}
+	}
+	if failed > 0 {
+		p("  %d release%s couldn't be rendered, so %s images aren't checked.\n", failed, plural(failed), map[bool]string{true: "its", false: "their"}[failed == 1])
+	}
+	if skipped > 0 {
+		p("  %d release%s %s followed, so %s images aren't checked: gapdrill run sees them.\n", skipped, plural(skipped),
+			map[bool]string{true: "isn't", false: "aren't"}[skipped == 1], map[bool]string{true: "its", false: "their"}[skipped == 1])
 	}
 }
 

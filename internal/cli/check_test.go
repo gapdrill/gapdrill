@@ -413,3 +413,94 @@ if [ -n "$HELPER_RUNS" ]; then printf -- '---\nkind: Deployment\nmetadata: {name
 		}
 	}
 }
+
+// With --follow-releases, the check renders the charts of the HelmReleases
+// a chart deploys, with the values it gives them, and checks their images
+// too; without it, it says it doesn't see them.
+func TestCheckFollowReleases(t *testing.T) {
+	t.Chdir(t.TempDir())
+	bin := t.TempDir()
+	// The annotation lists the release's image too, as an umbrella chart's
+	// may.
+	writeFile(t, "web/Chart.yaml", "apiVersion: v2\nname: web\nversion: 1.0.0\nannotations:\n  helm.sh/images: |\n"+
+		"    - {name: web, image: ghcr.io/acme/web:1}\n    - {name: db, image: ghcr.io/acme/db:2}\n")
+	writeFile(t, filepath.Join(bin, "helm"), `#!/bin/sh
+case "$1" in
+pull)
+  if [ -n "$PULL_FAIL" ]; then echo "Error: $PULL_FAIL" >&2; exit 1; fi
+  while [ $# -gt 0 ]; do [ "$1" = --untardir ] && untar=$2; shift; done
+  mkdir -p "$untar/db" && printf 'name: db\n' >"$untar/db/Chart.yaml" ;;
+template)
+  case "$3" in
+  */web)
+    printf 'kind: Deployment\nmetadata: {name: web}\nspec: {template: {spec: {containers: [{name: web, image: "ghcr.io/acme/web:1"}]}}}\n'
+    printf -- '---\napiVersion: source.toolkit.fluxcd.io/v1\nkind: HelmRepository\nmetadata: {name: charts}\nspec: {url: "https://charts.example"}\n'
+    printf -- '---\napiVersion: helm.toolkit.fluxcd.io/v2\nkind: HelmRelease\nmetadata: {name: db}\nspec: {targetNamespace: apps, chart: {spec: {chart: db, sourceRef: {kind: HelmRepository, name: charts}}}, values: {tag: "2"}}\n' ;;
+  *)
+    tag=1
+    for v; do case "$v" in *.json) grep -q '"tag":"2"' "$v" && tag=2 ;; esac; done
+    printf 'kind: StatefulSet\nmetadata: {name: %s}\nspec: {template: {spec: {containers: [{name: db, image: "ghcr.io/acme/db:%s"}]}}}\n' "$2" "$tag" ;;
+  esac ;;
+esac
+`)
+	if err := os.Chmod(filepath.Join(bin, "helm"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	writeFile(t, "web.txt", "ghcr.io/acme/web:1\n")
+	writeFile(t, "all.txt", "ghcr.io/acme/web:1\nghcr.io/acme/db:2\n")
+
+	code, out, _ := execute(t, "check", "--chart", "./web", "--images", "web.txt")
+	for _, want := range []string{
+		"1 chart rendered · 1 workload · 1 image",
+		"✓ Every image the chart renders is in the bundle.",
+		"The chart deploys 1 release through Flux HelmReleases or Argo CD Applications, whose images this check doesn't see. To render their charts too: --follow-releases\n",
+		"lists ghcr.io/acme/db:2, which no rendered workload names",
+	} {
+		if code != runner.ExitPassed || !strings.Contains(out, want) {
+			t.Errorf("without --follow-releases: exit %d, output lacks %q:\n%s", code, want, out)
+		}
+	}
+
+	// The release's image is checked, with the values the chart gives it.
+	// The annotation needn't list it, but may.
+	code, out, _ = execute(t, "check", "--chart", "./web", "--images", "web.txt", "--follow-releases")
+	for _, want := range []string{
+		"1 chart rendered · 2 workloads · 2 images",
+		"✗ 1 rendered image isn't in the bundle:\n  - ghcr.io/acme/db:2 · StatefulSet apps-db (HelmRelease web/db)\n",
+		"Followed releases (1), rendered with the values the chart gives them; their images are checked above:\n" +
+			"  - HelmRelease web/db · chart db from https://charts.example · 1 workload\n",
+		"✓ The image annotation (helm.sh/images) lists exactly the rendered images.",
+	} {
+		if code != runner.ExitFailed || !strings.Contains(out, want) {
+			t.Errorf("--follow-releases: exit %d, output lacks %q:\n%s", code, want, out)
+		}
+	}
+	if strings.Contains(out, "To render their charts too") {
+		t.Errorf("the hint with --follow-releases:\n%s", out)
+	}
+	code, out, _ = execute(t, "check", "--chart", "./web", "--images", "all.txt", "--follow-releases", "--json")
+	var res check.Result
+	if err := json.Unmarshal([]byte(out), &res); err != nil || code != runner.ExitPassed || res.Unfollowed != 0 ||
+		!reflect.DeepEqual(res.Releases, []check.Release{{Owner: "HelmRelease web/db", Source: "chart db from https://charts.example", Release: "apps-db", Namespace: "apps", Workloads: 1}}) {
+		t.Errorf("--json: exit %d, %+v, %v", code, res, err)
+	}
+
+	writeFile(t, "web/Chart.yaml", "apiVersion: v2\nname: web\nversion: 1.0.0\nannotations:\n  helm.sh/images: |\n    - {name: web, image: ghcr.io/acme/web:1}\n")
+	if code, out, _ := execute(t, "check", "--chart", "./web", "--images", "all.txt", "--follow-releases", "--require-declared-images"); code != runner.ExitPassed ||
+		!strings.Contains(out, "✓ The image annotation (helm.sh/images) lists exactly the rendered images.") {
+		t.Errorf("an annotation without the release's images: exit %d\n%s", code, out)
+	}
+
+	// A release whose chart can't be fetched leaves its images unchecked.
+	t.Setenv("PULL_FAIL", "chart db not found")
+	code, out, _ = execute(t, "check", "--chart", "./web", "--images", "all.txt", "--follow-releases")
+	for _, want := range []string{
+		"✓ Every image the chart renders is in the bundle.",
+		"  ✗ HelmRelease web/db couldn't be rendered: helm pull: Error: chart db not found\n  1 release couldn't be rendered, so its images aren't checked.\n",
+	} {
+		if code != runner.ExitError || !strings.Contains(out, want) {
+			t.Errorf("a release that can't be fetched: exit %d, output lacks %q:\n%s", code, want, out)
+		}
+	}
+}

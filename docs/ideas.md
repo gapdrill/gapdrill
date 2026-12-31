@@ -34,6 +34,7 @@ changes the drill or report formats or how isolation works.
 | 17 | [The smallest allow-list](#17-the-smallest-allow-list) | Prove | M–L | Proposed |
 | 18 | [Every configuration a customer can choose](#18-every-configuration-a-customer-can-choose) | Prove | M | Ships in v0.5 |
 | 19 | [Offline lifetime](#19-offline-lifetime) | Prove | M | Ships in v0.4 |
+| 20 | [Releases a chart deploys](#20-releases-a-chart-deploys) | Prove | M | Check ships in v0.6 |
 
 "Next up" marks the ideas that matter most for adoption: they remove setup,
 put gapdrill in every pull request and produce public evidence.
@@ -413,3 +414,25 @@ release ships.
 
 **Status.** Ships in v0.4: see [design doc 0009](design/0009-offline-lifetime.md).
 
+## 20. Releases a chart deploys
+
+**Problem.** Umbrella charts install software by deploying other charts.
+Big Bang renders a Flux `HelmRelease` for each package, and app-of-apps
+charts render Argo CD `Application`s. `helm template` shows those objects,
+not the workloads they become, so a check of the rendered images sees
+nothing. For Big Bang 4.4.0 it saw 20 HelmReleases and no workloads.
+
+**Idea.** Read the GitOps objects the way their controllers do: the chart
+from the source each one names, and the values from Flux's `valuesFrom` and
+`values`, or Argo CD's value files, values and parameters, merged in the
+controller's order. Then render each release and check its images too.
+
+**What's new.** A static check of what an umbrella chart installs, in
+seconds and without a cluster or a GitOps controller.
+
+**Effort.** M.
+
+**Status.** `gapdrill check --follow-releases` ships in v0.6
+([design](design/0014-follow-releases.md)). A drill of an umbrella chart
+needs its controllers in the cluster, and the bundle needs their git
+repositories as well as their images.

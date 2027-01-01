@@ -51,8 +51,8 @@ host; only the cluster is offline.
    **Version check.** v0.1.0 supports strict drills and the GitHub Action.
    Learn mode and CLI comparison require v0.2.0 or later, and `gapdrill check`
    v0.4.0. Attestations, `check --configurations pairwise`,
-   `check --registry-override` and `run --control` require v0.5.0, and
-   `check --follow-releases` v0.6.0. Check `gapdrill version` and the
+   `check --registry-override` and `run --control` require v0.5.0,
+   `check --follow-releases` v0.6.0, and `run --registry-override` v0.7.0. Check `gapdrill version` and the
    commands' `--help` on the installed binary.
 2. **Budget the time.** A drill takes minutes: the demo takes about three,
    mostly creating the cluster. `--timeout` (default `30m`) bounds the whole
@@ -71,6 +71,7 @@ host; only the cluster is offline.
 | Check an umbrella or app-of-apps chart, such as Big Bang, whose Flux HelmReleases or Argo CD Applications deploy other charts (v0.6.0+) | Add `--follow-releases` to `gapdrill check`: fetches each release's chart, renders it with the values the chart gives it, and checks its images too; the check exits 2 when a release can't be fetched or rendered with the drill's values; with `--configurations pairwise` it also names the package setting that brings in each image |
 | Check that a registry override such as `global.imageRegistry` moves every image (v0.5.0+) | `gapdrill check --chart CHART --images images.txt --registry-override auto` (or the value names): lists every image, including ones passed to operators in variables and flags, that still names another registry or names the site's registry twice; with `auto`, `registryOverride.set` in `--json` is the values to use |
 | Know whether a chart works offline | `gapdrill run --chart CHART --images images.txt` |
+| Know whether a chart works at a site that can't configure registry mirrors and installs with `global.imageRegistry` or similar (v0.7.0+) | `gapdrill run --chart CHART --images images.txt --registry-override auto`: no mirrors, the bundle served only as `registry.gapdrill.invalid/…`; a `not-overridden` finding names each workload that pulled by another registry's name |
 | Tell offline failures from others (v0.5.0+) | Add `--control`: a failed drill runs again online, and `report.json`'s `control.operations[].cause` says `offline` or `notOffline` for each failure |
 | Build or check the bundle's image list | A learn run (`--learn`), then a strict run with the learned list |
 | Test more than the install, CronJobs and tests | `gapdrill init`, edit `gapdrill.yaml`, `gapdrill validate`, `gapdrill run` |
@@ -170,6 +171,7 @@ to change.
 | `kind` | Meaning | What to do |
 |---|---|---|
 | `missing-image` | Something requested `image`, which isn't in the bundle. | Add that exact reference to the image list, or fix the values that chose the wrong image. |
+| `not-overridden` | A registry override drill's pod pulled `image` by another registry's name than the site registry's, which a site without mirrors can't serve. | Point the image at the site registry with a chart value; if the chart has none for it, the chart needs one. |
 | `network-lookup` | A pod looked up `host`, which doesn't resolve offline. `count` is the number of queries. | Move the download to image build time, make it optional, or point it at a service inside the site. `fix` names the setting, such as `PIP_INDEX_URL` or `GOPROXY`. |
 | `image-pull-failed` | `image` is in the bundle, but the pull failed anyway. | Read `message`; it holds the container runtime's error. |
 | `container-failed` | A container exited non-zero. | Read the finding's `logs` and the operation's `output`. |
@@ -177,8 +179,8 @@ to change.
 How to read the findings:
 
 - An operation's `summary` names its strongest cause. The order is: missing
-  image, blocked lookup, pull failure, container exit, then the tool's own
-  error.
+  or not-overridden image, blocked lookup, pull failure, container exit, then
+  the tool's own error.
 - **Findings on a passed operation are warnings** ("Passed with a warning:
   ..."). The release tolerated the failure, like an app that phones home and
   carries on. Report them, but don't call the operation failed.

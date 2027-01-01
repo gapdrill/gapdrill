@@ -49,6 +49,18 @@ var hostFixes = []struct {
 	},
 }
 
+// fixIn returns the likely fix for a finding in the drill in describes.
+func fixIn(in Input, f Finding) string {
+	o := in.Isolation.RegistryOverride
+	switch {
+	case f.Kind == NotOverridden:
+		return "Point the image at the site's registry with a chart value, such as its registry or repository value. If the chart has none for it, the chart needs one, or the site must rewrite the image when the pod is admitted."
+	case f.Kind == MissingImage && o != nil && strings.HasPrefix(f.Image, o.Registry+"/"):
+		return fmt.Sprintf("No bundle image is served as `%s`. Add the image to the bundle, or check the value that names it: %s serves each bundle image under its path, under its registry and path, and, for Docker Hub's official images, under its name.", f.Image, o.Registry)
+	}
+	return fixFor(f)
+}
+
 // fixFor returns the likely fix for a finding, or "".
 func fixFor(f Finding) string {
 	switch f.Kind {

@@ -115,6 +115,22 @@ type Isolation struct {
 	Learn bool `json:"learn,omitempty"`
 	// Online is true for an online control run: nothing was cut off.
 	Online bool `json:"online,omitempty"`
+	// RegistryOverride is set for a registry override drill.
+	RegistryOverride *RegistryOverride `json:"registryOverride,omitempty"`
+}
+
+// RegistryOverride describes a registry override drill: the nodes had no
+// registry mirrors, and the bundle's images were served only under the site
+// registry's name, the way a site that can't configure mirrors installs
+// with its charts' registry values.
+type RegistryOverride struct {
+	// Registry is the site registry's name.
+	Registry string `json:"registry"`
+	// Set lists the chart values the drill set, as key=value.
+	Set []string `json:"set"`
+	// Joined lists the repository values left out of Set because the charts
+	// join them to a registry value (see gapdrill check).
+	Joined []string `json:"joined,omitempty"`
 }
 
 // Operation is one operation's result.
@@ -136,13 +152,16 @@ type FindingKind string
 
 // Finding kinds, strongest cause first.
 const (
-	MissingImage    FindingKind = "missing-image"
+	MissingImage FindingKind = "missing-image"
+	// NotOverridden: in a registry override drill, a pod pulled an image by
+	// another registry's name than the site registry's.
+	NotOverridden   FindingKind = "not-overridden"
 	NetworkLookup   FindingKind = "network-lookup"
 	ImagePullFailed FindingKind = "image-pull-failed"
 	ContainerFailed FindingKind = "container-failed"
 )
 
-var precedence = map[FindingKind]int{MissingImage: 0, NetworkLookup: 1, ImagePullFailed: 2, ContainerFailed: 3}
+var precedence = map[FindingKind]int{MissingImage: 0, NotOverridden: 0, NetworkLookup: 1, ImagePullFailed: 2, ContainerFailed: 3}
 
 // Finding is something the drill saw that explains, or may explain, a
 // failure.

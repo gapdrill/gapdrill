@@ -28,7 +28,7 @@ changes the drill or report formats or how isolation works.
 | 11 | [Drills in an existing cluster](#11-drills-in-an-existing-cluster) | Prove | L | Research |
 | 12 | [Fail fast during install](#12-fail-fast-during-install) | Prove | S–M | Shipped in v0.1 |
 | 13 | [Unused bundle images](#13-unused-bundle-images) | Explain and fix | S | Shipped in v0.1 |
-| 14 | [Registry override drills](#14-registry-override-drills) | Prove | M | Check ships in v0.5 |
+| 14 | [Registry override drills](#14-registry-override-drills) | Prove | M | Check ships in v0.5, drill in v0.7 |
 | 15 | [Signature policies offline](#15-signature-policies-offline) | Prove | L | Proposed |
 | 16 | [Offline-only failures: a control run](#16-offline-only-failures-a-control-run) | Explain and fix | M | Ships in v0.5 |
 | 17 | [The smallest allow-list](#17-the-smallest-allow-list) | Prove | M–L | Proposed |
@@ -291,8 +291,11 @@ including the ones created at runtime.
 charts with their registry values pointed at a site registry, in seconds,
 and names every image that doesn't move, including images passed to
 operators in variables and flags
-([design](design/0013-registry-override-check.md)). The drill mode is still
-proposed, for images operators choose without a variable.
+([design](design/0013-registry-override-check.md)). The drill mode ships in
+v0.7: `gapdrill run --registry-override auto` installs with no mirrors and
+serves the bundle only under the site registry's name, so it also catches
+images operators choose without a variable
+([design](design/0015-registry-override-drill.md)).
 
 ## 15. Signature policies offline
 

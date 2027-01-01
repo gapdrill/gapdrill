@@ -111,9 +111,12 @@ umbrella chart such as Big Bang, whose GitOps objects install the rest.
 
 - Zarf package deploys, drilled: `zarf init` and `zarf package deploy`
   themselves as the operations, with Zarf's own registry, offline.
-- Registry override drills: no containerd mirrors, and only the site
-  registry's name resolves
-  ([idea 14](docs/ideas.md#14-registry-override-drills)).
+- **Registry override drills** (done). `gapdrill run --registry-override
+  auto` installs with no containerd mirrors, serves the bundle only under the
+  site registry's name, and sets the chart values `gapdrill check` finds. A
+  pod that pulls by another registry's name fails, and the report names it
+  ([idea 14](docs/ideas.md#14-registry-override-drills),
+  [design](docs/design/0015-registry-override-drill.md)).
 
 ## v0.8: the networks sites really have
 

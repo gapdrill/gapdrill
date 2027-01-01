@@ -145,6 +145,18 @@ Registry override: global.imageRegistry=registry.gapdrill.invalid.
 With `--configurations pairwise`, every configuration is checked that way
 too. [Design](docs/design/0013-registry-override-check.md)
 
+The check reads manifests. It can't see an image that an operator picks at
+runtime without a variable. From v0.7.0, `gapdrill run --registry-override
+auto` drills the override itself. The nodes get no registry mirrors, the
+bundle is served only under the site registry's name, and the chart values
+the check finds point there. A pod that pulls by any other registry's name
+fails, even for an image the bundle has, and the report names the workload
+and the image. [Design](docs/design/0015-registry-override-drill.md)
+
+```sh
+gapdrill run --chart ./charts/my-chart --images images.txt --registry-override auto
+```
+
 Umbrella charts such as Big Bang, and app-of-apps charts, deploy other charts
 through Flux HelmReleases or Argo CD Applications, and `helm template` shows
 those objects, not their workloads. From v0.6.0, `--follow-releases` fetches

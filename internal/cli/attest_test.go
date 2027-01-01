@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -78,6 +79,21 @@ func TestAttest(t *testing.T) {
 		t.Errorf("offline lifetime %+v", p.OfflineLifetime)
 	case p.ChartImages == nil || len(p.ChartImages.Undeclared) != 1:
 		t.Errorf("chart images %+v", p.ChartImages)
+	}
+	if p.Isolation.RegistryOverride != nil {
+		t.Errorf("a drill with mirrors has a registry override: %+v", p.Isolation.RegistryOverride)
+	}
+	// A registry override drill's attestation says so.
+	override := passedDrill()
+	override.Isolation.RegistryOverride = &report.RegistryOverride{Registry: "registry.gapdrill.invalid", Set: []string{"global.imageRegistry=registry.gapdrill.invalid"}}
+	writeReport(t, "override.json", override)
+	if code, _, stderr := execute(t, "attest", "override.json", "--subject", "images.txt", "--statement", "override-stmt.json"); code != runner.ExitPassed {
+		t.Fatalf("a registry override drill: exit %d, %s", code, stderr)
+	}
+	var ost attest.Statement
+	if b, err := os.ReadFile("override-stmt.json"); err != nil || json.Unmarshal(b, &ost) != nil ||
+		!reflect.DeepEqual(ost.Predicate.Isolation.RegistryOverride, override.Isolation.RegistryOverride) {
+		t.Errorf("the override drill's predicate: %v\n%s", err, b)
 	}
 	// The predicate file is the predicate alone, for actions/attest.
 	if b, err := os.ReadFile("pred.json"); err != nil || strings.Contains(string(b), "_type") || !strings.Contains(string(b), `"drill": "web"`) {

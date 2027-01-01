@@ -19,7 +19,7 @@ whose isolation was verified from the node and from the pod network.
 | `verdict` | Always `passed` in an attestation `gapdrill attest` writes |
 | `startedAt`, `finishedAt` | RFC 3339 times of the drill |
 | `environment` | `nodeImage`, `platform` and `helm` of the drill cluster |
-| `isolation` | `probeURL`, and whether the probe connected before isolation and failed after, from the node (`nodeReachableBefore`, `nodeVerified`) and from the pod network (`podReachableBefore`, `podVerified`) |
+| `isolation` | `probeURL`, and whether the probe connected before isolation and failed after, from the node (`nodeReachableBefore`, `nodeVerified`) and from the pod network (`podReachableBefore`, `podVerified`). `registryOverride` (v0.7.0+) is set when the drill had no registry mirrors and served the bundle only under a site registry's name: `registry`, the chart values `set`, and the ones left out as `joined` |
 | `bundle` | `format` (`image list`, `OCI archive` or `Zarf package`), `archiveDigest` for an archive or package, and the bundle's `images` |
 | `operations` | Each operation's `name`, `type` and `status` (`passed` or `skipped`) |
 | `findings` | The number of findings of each kind; on a passed drill they are warnings |

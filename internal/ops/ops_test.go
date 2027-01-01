@@ -61,6 +61,33 @@ func TestRunHelmRevisionOperations(t *testing.T) {
 			}
 		})
 	}
+
+	// A registry override drill's values come after an upgrade's own, so
+	// they win; a rollback takes no values.
+	env.Override = map[string]string{"global.imageRegistry": "registry.gapdrill.invalid", "a": "site"}
+	for _, tc := range []struct {
+		name   string
+		op     spec.Operation
+		want   []string
+		target string
+	}{
+		{"upgrade with the override", spec.Operation{HelmUpgrade: &spec.HelmUpgradeOp{Chart: "./candidate", Set: map[string]string{"a": "2"}}},
+			[]string{"upgrade", "--set", "a=2", "--set", "a=site", "--set", "global.imageRegistry=registry.gapdrill.invalid"}, "./candidate"},
+		{"rollback with the override", spec.Operation{HelmRollback: &spec.HelmRollbackOp{Revision: 1}}, []string{"rollback"}, "1"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			r := Run(t.Context(), env, tc.op)
+			if r.Err != nil {
+				t.Fatal(r.Err)
+			}
+			want := append([]string{dir}, tc.want...)
+			want = append(want, "--namespace", "offline", "--kubeconfig", env.Kubeconfig, "--wait", "--timeout", tc.op.Timeout().String())
+			want = append(want, "--", "ledger", tc.target)
+			if got := strings.Split(strings.TrimSpace(r.Output), "\n"); !slices.Equal(got, want) {
+				t.Errorf("got %q, want %q", got, want)
+			}
+		})
+	}
 }
 
 func TestHelmInstallArgsAreDeterministic(t *testing.T) {
@@ -73,6 +100,10 @@ func TestHelmInstallArgsAreDeterministic(t *testing.T) {
 	want := "upgrade --install demo /drill/chart --namespace demo --create-namespace --wait --timeout 3m0s --kubeconfig /tmp/kc --values /drill/a.yaml --values /drill/b.yaml --set a=2 --set z=1"
 	if got != want {
 		t.Errorf("got  %s\nwant %s", got, want)
+	}
+	env.Override = map[string]string{"z": "site", "image.registry": "registry.gapdrill.invalid"}
+	if got := strings.Join(HelmInstallArgs(env, 3*time.Minute), " "); got != want+" --set image.registry=registry.gapdrill.invalid --set z=site" {
+		t.Errorf("with the override: %s", got)
 	}
 }
 

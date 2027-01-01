@@ -123,6 +123,18 @@ func (r *Registry) Copy(ctx context.Context, img mirror.Image, arch string) (str
 	return digest, nil
 }
 
+// Alias makes the bundle image img, whose digest in the bundle registry is
+// digest, available under another reference too, such as a site registry's
+// name for it (see mirror.Image.SiteImages). The registry mounts its layers
+// from the image's repository, so only the manifest is written.
+func (r *Registry) Alias(ctx context.Context, img mirror.Image, digest string, as mirror.Image) error {
+	src := r.HostAddr + "/" + img.MirrorRepository() + "@" + digest
+	if err := crane.Copy(src, as.MirrorReference(r.HostAddr), crane.WithContext(ctx), crane.WithUserAgent("gapdrill")); err != nil {
+		return fmt.Errorf("serve %s as %s: %w", img, as, err)
+	}
+	return nil
+}
+
 // Logs returns the registry's log output.
 func (r *Registry) Logs(ctx context.Context, d *docker.Client) (string, error) {
 	return d.Run(ctx, "logs", r.Container)

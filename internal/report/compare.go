@@ -24,7 +24,7 @@ func findingID(f Finding) string {
 		owner = f.Pod.Owner
 	}
 	switch f.Kind {
-	case MissingImage, ImagePullFailed:
+	case MissingImage, ImagePullFailed, NotOverridden:
 		subject, owner = f.Image, ""
 	case NetworkLookup:
 		subject = f.Host

@@ -49,7 +49,7 @@ spec:
           containers:
             - name: report
               image: busybox:1.36.1
-              command: [true]
+              command: ["true"]
 `,
 }
 

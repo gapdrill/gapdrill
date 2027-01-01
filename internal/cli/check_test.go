@@ -424,7 +424,13 @@ func TestCheckFollowReleases(t *testing.T) {
 	// may.
 	writeFile(t, "web/Chart.yaml", "apiVersion: v2\nname: web\nversion: 1.0.0\nannotations:\n  helm.sh/images: |\n"+
 		"    - {name: web, image: ghcr.io/acme/web:1}\n    - {name: db, image: ghcr.io/acme/db:2}\n")
+	// db.tls.enabled=true passes tls to the release, whose chart then
+	// needs a certificate it isn't given.
 	writeFile(t, filepath.Join(bin, "helm"), `#!/bin/sh
+case "$1 $2" in
+"show values") printf 'db:\n  tls:\n    enabled: false\n'; exit 0 ;;
+"show chart") printf 'name: web\n'; exit 0 ;;
+esac
 case "$1" in
 pull)
   if [ -n "$PULL_FAIL" ]; then echo "Error: $PULL_FAIL" >&2; exit 1; fi
@@ -435,10 +441,12 @@ template)
   */web)
     printf 'kind: Deployment\nmetadata: {name: web}\nspec: {template: {spec: {containers: [{name: web, image: "ghcr.io/acme/web:1"}]}}}\n'
     printf -- '---\napiVersion: source.toolkit.fluxcd.io/v1\nkind: HelmRepository\nmetadata: {name: charts}\nspec: {url: "https://charts.example"}\n'
-    printf -- '---\napiVersion: helm.toolkit.fluxcd.io/v2\nkind: HelmRelease\nmetadata: {name: db}\nspec: {targetNamespace: apps, chart: {spec: {chart: db, sourceRef: {kind: HelmRepository, name: charts}}}, values: {tag: "2"}}\n' ;;
+    tls=false
+    case " $* " in *" db.tls.enabled=true "*) tls=true ;; esac
+    printf -- '---\napiVersion: helm.toolkit.fluxcd.io/v2\nkind: HelmRelease\nmetadata: {name: db}\nspec: {targetNamespace: apps, chart: {spec: {chart: db, sourceRef: {kind: HelmRepository, name: charts}}}, values: {tag: "2", tls: %s}}\n' "$tls" ;;
   *)
     tag=1
-    for v; do case "$v" in *.json) grep -q '"tag":"2"' "$v" && tag=2 ;; esac; done
+    for v; do case "$v" in *.json) grep -q '"tag":"2"' "$v" && tag=2; grep -q '"tls":true' "$v" && { echo "Error: tls needs a certificate" >&2; exit 1; } ;; esac; done
     printf 'kind: StatefulSet\nmetadata: {name: %s}\nspec: {template: {spec: {containers: [{name: db, image: "ghcr.io/acme/db:%s"}]}}}\n' "$2" "$tag" ;;
   esac ;;
 esac
@@ -490,6 +498,24 @@ esac
 	if code, out, _ := execute(t, "check", "--chart", "./web", "--images", "all.txt", "--follow-releases", "--require-declared-images"); code != runner.ExitPassed ||
 		!strings.Contains(out, "✓ The image annotation (helm.sh/images) lists exactly the rendered images.") {
 		t.Errorf("an annotation without the release's images: exit %d\n%s", code, out)
+	}
+
+	// A release that doesn't render in another configuration, which needs
+	// values a site would give, doesn't fail the check.
+	code, out, _ = execute(t, "check", "--chart", "./web", "--images", "all.txt", "--follow-releases", "--configurations", "pairwise")
+	for _, want := range []string{
+		"  - HelmRelease web/db · chart db from https://charts.example · 1 workload\n" +
+			"    ⚠ didn't render in 1 other configuration: helm template: Error: tls needs a certificate\n",
+		"  1 release didn't render in some other configurations, which need values a site would give; its images in those aren't checked.\n",
+	} {
+		if code != runner.ExitPassed || !strings.Contains(out, want) {
+			t.Errorf("pairwise: exit %d, output lacks %q:\n%s", code, want, out)
+		}
+	}
+	// With the setting as the drill's values, it's an error.
+	if code, out, _ := execute(t, "check", "--chart", "./web", "--images", "all.txt", "--follow-releases", "--set", "db.tls.enabled=true"); code != runner.ExitError ||
+		!strings.Contains(out, "  ✗ HelmRelease web/db couldn't be rendered: helm template: Error: tls needs a certificate\n") {
+		t.Errorf("a release the drill's values don't render: exit %d\n%s", code, out)
 	}
 
 	// A release whose chart can't be fetched leaves its images unchecked.

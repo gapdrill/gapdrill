@@ -31,8 +31,18 @@ type Release struct {
 	// Skipped says why it isn't followed: something this check doesn't
 	// read, such as an ApplicationSet or a source defined outside the chart.
 	Skipped string `json:"skipped,omitempty"`
-	// Error says why its chart couldn't be fetched or rendered.
+	// Error says why its chart couldn't be fetched or rendered with the
+	// drill's values.
 	Error string `json:"error,omitempty"`
+	// Optional marks a release only configurations other than the default
+	// deploy, with --configurations pairwise.
+	Optional bool `json:"optional,omitempty"`
+	// FailedConfigurations counts the other configurations in which it
+	// didn't render, with --configurations pairwise, and ConfigurationError
+	// says why the first didn't. Like a setting that doesn't render on its
+	// own, these need values a site would give, so they don't fail the check.
+	FailedConfigurations int    `json:"failedConfigurations,omitempty"`
+	ConfigurationError   string `json:"configurationError,omitempty"`
 }
 
 // chartSource is where a followed release's chart comes from.

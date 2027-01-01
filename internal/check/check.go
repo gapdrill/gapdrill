@@ -261,6 +261,7 @@ func run(ctx context.Context, in Input, pairwise bool) (*Result, error) {
 	// through the releases they deploy.
 	ownUsed := map[string][]string{}
 	releases := map[string]Release{}
+	kept := 0 // configurations kept; the default is the first
 	keep := func(r *rendering) {
 		for img, ws := range r.images {
 			used[img] = mergeSorted(used[img], ws)
@@ -274,7 +275,8 @@ func run(ctx context.Context, in Input, pairwise bool) (*Result, error) {
 		for _, w := range r.workloads {
 			seen[w] = true
 		}
-		mergeReleases(releases, r.releases)
+		mergeReleases(releases, r.releases, kept == 0)
+		kept++
 	}
 	defaults, err := renderAll(nil)
 	if err != nil {
@@ -922,13 +924,16 @@ func (r *Result) releasesText(p func(string, ...any)) {
 			plural(len(r.Charts)), map[bool]string{true: "s", false: ""}[len(r.Charts) == 1])
 		return
 	}
-	var failed, skipped int
+	var failed, skipped, sometimes int
 	for _, rel := range r.Releases {
 		switch {
 		case rel.Error != "":
 			failed++
 		case rel.Skipped != "":
 			skipped++
+		}
+		if rel.FailedConfigurations > 0 {
+			sometimes++
 		}
 	}
 	n := len(r.Releases)
@@ -941,7 +946,14 @@ func (r *Result) releasesText(p func(string, ...any)) {
 		case rel.Skipped != "":
 			p("  ⚠ %s isn't followed: %s\n", rel.Owner, rel.Skipped)
 		default:
-			p("  - %s · %s · %d workload%s\n", rel.Owner, rel.Source, rel.Workloads, plural(rel.Workloads))
+			only := ""
+			if rel.Optional {
+				only = " · only in other configurations"
+			}
+			p("  - %s · %s · %d workload%s%s\n", rel.Owner, rel.Source, rel.Workloads, plural(rel.Workloads), only)
+		}
+		if n := rel.FailedConfigurations; n > 0 {
+			p("    ⚠ didn't render in %d other configuration%s: %s\n", n, plural(n), oneLine(rel.ConfigurationError))
 		}
 		if rel.Note != "" {
 			p("    note: %s\n", rel.Note)
@@ -953,6 +965,10 @@ func (r *Result) releasesText(p func(string, ...any)) {
 	if skipped > 0 {
 		p("  %d release%s %s followed, so %s images aren't checked: gapdrill run sees them.\n", skipped, plural(skipped),
 			map[bool]string{true: "isn't", false: "aren't"}[skipped == 1], map[bool]string{true: "its", false: "their"}[skipped == 1])
+	}
+	if sometimes > 0 {
+		p("  %d release%s didn't render in some other configurations, which need values a site would give; %s images in those aren't checked.\n",
+			sometimes, plural(sometimes), map[bool]string{true: "its", false: "their"}[sometimes == 1])
 	}
 }
 

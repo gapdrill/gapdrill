@@ -20,7 +20,7 @@ changes the drill or report formats or how isolation works.
 | 3 | [Offline readiness index](#3-offline-readiness-index) | Show | M | In progress |
 | 4 | [Learn mode](#4-learn-mode-write-the-bundle-from-what-ran) | Explain and fix | M | Shipped in v0.2 |
 | 5 | [Upgrade and rollback drills](#5-upgrade-and-rollback-drills) | Prove | M | Proposed |
-| 6 | [Restricted networks](#6-restricted-networks-proxies-and-allow-lists) | Prove | M | Proposed |
+| 6 | [Restricted networks](#6-restricted-networks-proxies-and-allow-lists) | Prove | M | Allow-lists ship in v0.8 |
 | 7 | [Egress inventory](#7-egress-inventory) | Show | S | Shipped in v0.1 |
 | 8 | [Check Artifact Hub image lists](#8-check-artifact-hub-image-lists) | Show | S | Ships in v0.3 |
 | 9 | [Fix hints](#9-fix-hints) | Explain and fix | S–M | Shipped in v0.1 |
@@ -153,6 +153,11 @@ through it.
 
 **Effort.** M. This is open question 1 in the
 [design doc](design/0001-architecture.md#open-questions).
+
+**Status.** Allow-list drills ship in v0.8: `gapdrill run --allow-host` pins
+each allowed name to the addresses it has as the drill begins, in CoreDNS and
+in the egress rules alike, and the report lists the workloads that looked up
+each one ([design](design/0016-allow-list-drills.md)). Proxy drills are next.
 
 ## 7. Egress inventory
 

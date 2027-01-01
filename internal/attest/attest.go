@@ -73,6 +73,17 @@ type Isolation struct {
 	// RegistryOverride is set when the drill had no registry mirrors and
 	// served the bundle only under a site registry's name.
 	RegistryOverride *report.RegistryOverride `json:"registryOverride,omitempty"`
+	// AllowedHosts is set when the drill let a site's allow-list through:
+	// the cluster could reach these and nothing else outside.
+	AllowedHosts []AllowedHost `json:"allowedHosts,omitempty"`
+}
+
+// AllowedHost is one entry of an allow-list drill's allow-list, with the
+// addresses the drill let through for it.
+type AllowedHost struct {
+	Host      string   `json:"host"`
+	Port      int      `json:"port,omitempty"`
+	Addresses []string `json:"addresses"`
 }
 
 // Bundle is what the site had.
@@ -137,6 +148,7 @@ func NewPredicate(r *report.Report, raw []byte) Predicate {
 			NodeReachableBefore: r.Isolation.ReachableBefore, NodeVerified: r.Isolation.Verified,
 			PodReachableBefore: r.Isolation.PodReachableBefore, PodVerified: r.Isolation.PodVerified,
 			RegistryOverride: r.Isolation.RegistryOverride,
+			AllowedHosts:     allowedHosts(r.Isolation.AllowedHosts),
 		},
 		Bundle:     Bundle{Format: "image list", ArchiveDigest: r.Bundle.ArchiveDigest, Images: r.Bundle.Images},
 		Operations: []Operation{},
@@ -231,5 +243,13 @@ func formatOf(r *report.Report) string {
 func sortSubjects(s []Subject) []Subject {
 	out := append([]Subject(nil), s...)
 	sort.Slice(out, func(i, j int) bool { return out[i].Name < out[j].Name })
+	return out
+}
+
+func allowedHosts(hosts []report.AllowedHost) []AllowedHost {
+	var out []AllowedHost
+	for _, h := range hosts {
+		out = append(out, AllowedHost{Host: h.Host, Port: h.Port, Addresses: h.Addresses})
+	}
 	return out
 }

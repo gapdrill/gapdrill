@@ -23,7 +23,7 @@ Check `gapdrill compare --help` for availability in the installed CLI.
 | `bundle.images` | The bundle's images, as canonical references |
 | `bundle.archiveDigest` | SHA-256 of the entire staged OCI image-layout tar, when one was used. |
 | `bundle.notPulled` | Bundle images no node pulled during the drill. Left out when the drill couldn't run or no operation ran. |
-| `isolation` | `verified` and `reachableBefore` (the node probe), `podVerified`, `podReachableBefore` and `probePods` (the probe from a pod's network, v0.3.0+), `probeURL`, `rejectedPackets`, `warnings`, `learn` (true in a learn run), `online` (true in an online control run, v0.5.0+) and `registryOverride` (v0.7.0+, a registry override drill: `registry`, the values `set` and the ones left out as `joined`) |
+| `isolation` | `verified` and `reachableBefore` (the node probe), `podVerified`, `podReachableBefore` and `probePods` (the probe from a pod's network, v0.3.0+), `probeURL`, `rejectedPackets`, `warnings`, `learn` (true in a learn run), `online` (true in an online control run, v0.5.0+) `registryOverride` (v0.7.0+, a registry override drill: `registry`, the values `set` and the ones left out as `joined`) and `allowedHosts` (v0.8.0+, an allow-list drill: each entry's `host`, `port` if it has one, the `addresses` let through, and `lookedUpBy`, the workloads that looked the name up with a `count` each; lookups of allowed names aren't findings) |
 | `operations[]` | One entry per operation that ran or was skipped (fields below) |
 | `unattributedFindings[]` | Findings outside every operation's window |
 | `learnedImages[]` | Learn runs only: `{image, inBundle}` for every image the release pulled |

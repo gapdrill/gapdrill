@@ -24,7 +24,9 @@ import (
 
 	"github.com/gapdrill/gapdrill/internal/check"
 	"github.com/gapdrill/gapdrill/internal/cluster"
+	"github.com/gapdrill/gapdrill/internal/dnsmon"
 	"github.com/gapdrill/gapdrill/internal/docker"
+	"github.com/gapdrill/gapdrill/internal/lockdown"
 	"github.com/gapdrill/gapdrill/internal/mirror"
 	"github.com/gapdrill/gapdrill/internal/observe"
 	"github.com/gapdrill/gapdrill/internal/registry"
@@ -77,6 +79,10 @@ type Options struct {
 	// site registry's name, and the charts' registry values, the named ones
 	// or with "auto" every one gapdrill check finds, point at it.
 	RegistryOverride []string
+	// AllowHosts is a site's allow-list, in the form lockdown.ParseAllowance
+	// reads: host names, addresses and address ranges, each optionally with
+	// a port, that the cluster can still reach.
+	AllowHosts []string
 	// online runs the drill without cutting anything off: the control run.
 	online bool
 	// Stdout receives the final summary; Stderr receives progress.
@@ -128,6 +134,11 @@ type run struct {
 	// bundleWarnings are recorded while the bundle is copied, alongside the
 	// cluster's creation, and reported once both are done.
 	bundleWarnings []string
+	// allowed is what an allow-list drill's egress rules let through, and
+	// pins the names CoreDNS answers with the addresses they had as the
+	// drill began.
+	allowed []lockdown.Destination
+	pins    []dnsmon.Pin
 }
 
 // controlDir is where an online control run writes its report, inside the
@@ -300,6 +311,11 @@ func (r *run) load(ctx context.Context) error {
 				return errors.New("helm isn't on PATH, and the drill has Helm operations")
 			}
 			break
+		}
+	}
+	if len(r.o.AllowHosts) > 0 && !r.o.online {
+		if err := r.loadAllowList(ctx); err != nil {
+			return err
 		}
 	}
 	if len(r.o.RegistryOverride) > 0 {

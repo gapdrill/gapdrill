@@ -73,6 +73,11 @@ func TestVerifyReport(t *testing.T) {
 			args: []string{"--min-offline-lifetime", "8760h"}, code: 1, want: "no offline lifetime check"},
 		{name: "an unreadable lifetime", args: []string{"--min-offline-lifetime", "two years"}, code: 3, want: "730d"},
 		{name: "every image declared", args: []string{"--require-declared-images"}, want: "gate passed"},
+		{name: "an allow-list drill without --allow-host", change: withAllowList, code: 1, want: "The drill let pypi.org:443 through, and --allow-host doesn't list it."},
+		{name: "an allow-list drill the gate allows", change: withAllowList, args: []string{"--allow-host", " PyPI.org:443,10.20.0.0/16 ", "--allow-host", "10.20.0.0/16"}, want: "gate passed"},
+		{name: "an allow-list drill the gate allows less of", change: withAllowList, args: []string{"--allow-host", "pypi.org:443"}, code: 1, want: "The drill let 10.20.0.0/16 through"},
+		{name: "a port the gate doesn't allow", change: withAllowList, args: []string{"--allow-host", "pypi.org,10.20.0.0/16"}, code: 1, want: "The drill let pypi.org:443 through"},
+		{name: "an allow-list gate for an offline drill", args: []string{"--allow-host", "pypi.org"}, want: "gate passed"},
 		{name: "an older report has no image check", change: func(r *report.Report) { r.ChartImages = nil },
 			args: []string{"--require-declared-images"}, code: 1, want: "no chart image check"},
 		{name: "an image the annotation misses", change: func(r *report.Report) {
@@ -114,5 +119,12 @@ func TestVerifyReport(t *testing.T) {
 				t.Fatalf("exit %d, stdout %q, stderr %q; want %d and %q", code, stdout, stderr, tc.code, tc.want)
 			}
 		})
+	}
+}
+
+func withAllowList(r *report.Report) {
+	r.Isolation.AllowedHosts = []report.AllowedHost{
+		{Host: "pypi.org", Port: 443, Addresses: []string{"151.101.0.223"}},
+		{Host: "10.20.0.0/16", Addresses: []string{"10.20.0.0/16"}},
 	}
 }

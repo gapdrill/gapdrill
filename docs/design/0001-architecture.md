@@ -256,7 +256,7 @@ knowing about.
 
 ## Open questions
 
-1. Should drills support allow-listed egress, for sites with a proxy?
+1. Should drills support allow-listed egress, for sites with a proxy? Allow-lists ship in v0.8 ([0016](0016-allow-list-drills.md)); proxies are still open.
 2. Should gapdrill provide an in-cluster package mirror (PyPI, npm) so that
    "fixed" configurations can be tested?
 3. What stability promise should the report schema make before v1?

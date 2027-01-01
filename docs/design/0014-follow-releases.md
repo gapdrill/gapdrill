@@ -67,11 +67,25 @@ dependencies aren't vendored gets `helm dependency build`. A followed
 workload is named for the object that deploys it, for example `Deployment
 kyverno (HelmRelease bigbang/kyverno)`.
 
-A release that can't be fetched or rendered doesn't stop the check. It's
-reported as an error, its images aren't checked, and the check exits 2. A
-release the check doesn't follow by design, such as an `ApplicationSet`,
-whose generators run in the cluster, or a source defined outside the chart,
-is reported as skipped. A drill sees those.
+A release that can't be fetched or rendered with the drill's values doesn't
+stop the check. It's reported as an error, its images aren't checked, and
+the check exits 2. A release the check doesn't follow by design, such as an
+`ApplicationSet`, whose generators run in the cluster, or a source defined
+outside the chart, is reported as skipped. A drill sees those.
+
+With `--configurations pairwise`, the switches flip the releases too: an
+umbrella's `enabled` values turn packages on, and an image a package brings
+in is listed with the setting that needs it. A release only other
+configurations deploy is marked so. A release that renders with the drill's
+values but not in some other configuration, such as cert-manager's Let's
+Encrypt issuer turned on without an email address, is counted with the
+release and its first error. It doesn't fail the check, since it needs values
+a site would give, as a setting that doesn't render on its own does.
+
+Each helm and git command has ten minutes. A git transfer slower than 1 kB/s
+for a minute ends sooner. Either way the release fails and the check goes on.
+On Linux and macOS a command runs in its own process group, and the whole
+group is killed, so git's HTTP helper doesn't outlive it.
 
 The chart's image annotation needn't list the images of the releases it
 deploys. So they aren't reported as missing from it, but an annotation that
@@ -107,9 +121,17 @@ nothing cached:
 |---|---|---|---|---|
 | `gapdrill check` | 20 found, not followed | 0 | 0 | 1.5 s |
 | `gapdrill check --follow-releases` | 20 rendered | 47 | 35 run, 2 passed | 3.8 s |
+| `… --configurations pairwise` | 44 rendered, 24 only in other configurations | 119 | 73 | 51 s |
 
-Every image found is in Big Bang's own `package-images.yaml` for those
-packages: 37 of its 59. The rest include images operators create, such as
+With pairwise, 78 configurations of Big Bang's 77 switches cover all 10,804
+pairs of settings, and 38 images are listed with the package setting that
+brings each in. Four releases didn't render in some configurations without
+site values: Alloy (a log destination), Anchore Enterprise (an external
+PostgreSQL endpoint), cert-manager (an email address for Let's Encrypt) and
+GitLab (object storage).
+
+With the default values, every image found is in Big Bang's own
+`package-images.yaml` for those packages: 37 of its 59. The rest include images operators create, such as
 Prometheus and Alertmanager; Istio's injected proxy; and images of tests and
 of features the default values leave off. These need a drill.
 

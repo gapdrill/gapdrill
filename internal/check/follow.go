@@ -17,11 +17,17 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"time"
 )
 
 // maxFollowDepth bounds how deep releases that deploy releases are
 // followed: an umbrella chart's releases and theirs, and theirs.
 const maxFollowDepth = 3
+
+// commandTimeout bounds each helm and git command a follower runs, so a
+// registry or git server that stops answering fails its release rather than
+// the check.
+var commandTimeout = 10 * time.Minute
 
 // gitProtocols are the transports git may use to fetch a followed chart,
 // as GIT_ALLOW_PROTOCOL gives them: never ext:: or file://.
@@ -310,7 +316,8 @@ func (f *follower) clone(url, rev, dest string) error {
 	}
 	for _, args := range [][]string{
 		{"init", "--quiet", dest},
-		{"-C", dest, "fetch", "--quiet", "--depth", "1", "--", url, rev},
+		// A transfer slower than 1 kB/s for a minute is a stalled server.
+		{"-C", dest, "-c", "http.lowSpeedLimit=1000", "-c", "http.lowSpeedTime=60", "fetch", "--quiet", "--depth", "1", "--", url, rev},
 		{"-C", dest, "-c", "advice.detachedHead=false", "checkout", "--quiet", "FETCH_HEAD"},
 	} {
 		if _, err := f.run("git", env, args...); err != nil {
@@ -344,36 +351,85 @@ func (f *follower) run(bin string, env []string, args ...string) (string, error)
 		return "", f.ctx.Err()
 	}
 	defer func() { <-f.sem }()
-	cmd := exec.CommandContext(f.ctx, bin, args...)
+	ctx, cancel := context.WithTimeout(f.ctx, commandTimeout)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, bin, args...)
 	cmd.Dir = f.dir
 	if env != nil {
 		cmd.Env = append(os.Environ(), env...)
 	}
+	// Stop the programs the command starts too, such as git's HTTP helper.
+	killGroup(cmd)
+	cmd.WaitDelay = 10 * time.Second
 	var stderr strings.Builder
 	cmd.Stderr = &stderr
 	out, err := cmd.Output()
 	if err != nil {
 		msg := strings.TrimSpace(stderr.String())
-		if msg == "" {
+		switch {
+		case errors.Is(ctx.Err(), context.DeadlineExceeded):
+			msg = fmt.Sprintf("timed out after %s", commandTimeout)
+		case msg == "":
 			msg = err.Error()
 		}
 		name := filepath.Base(bin)
 		if name != "git" {
 			name = "helm"
+			// Helm prints its warnings before the error.
+			if i := strings.Index(msg, "\nError: "); i >= 0 {
+				msg = msg[i+1:]
+			}
 		}
-		return "", fmt.Errorf("%s %s: %s", name, args[0], msg)
+		return "", fmt.Errorf("%s %s: %s", name, subcommand(args), msg)
 	}
 	return string(out), nil
 }
 
-// mergeReleases adds the releases one configuration followed to those
-// already found, keeping the first of each, unless a later one failed: a
-// failure in any configuration leaves images unchecked.
-func mergeReleases(into map[string]Release, rs []Release) {
+// subcommand is a git or helm command's subcommand, after git's -C and -c
+// options.
+func subcommand(args []string) string {
+	for i := 0; i < len(args); i++ {
+		if args[i] == "-C" || args[i] == "-c" {
+			i++
+			continue
+		}
+		return args[i]
+	}
+	return ""
+}
+
+// mergeReleases adds the releases a configuration followed to those found
+// so far. The default configuration's are the releases the drill's values
+// deploy, and one that doesn't render there is an error. A failure in
+// another configuration is counted with the release instead, as a setting
+// that doesn't render on its own is.
+func mergeReleases(into map[string]Release, rs []Release, isDefault bool) {
 	for _, r := range rs {
 		k := r.Owner + "\x00" + r.Source + "\x00" + r.Namespace + "/" + r.Release
-		if old, ok := into[k]; !ok || (old.Error == "" && r.Error != "") {
+		old, ok := into[k]
+		switch {
+		case !ok && !isDefault:
+			r.Optional = true
+			if r.Error != "" {
+				r.FailedConfigurations, r.ConfigurationError, r.Error = 1, r.Error, ""
+			}
 			into[k] = r
+		case !ok:
+			into[k] = r
+		case r.Error != "" && isDefault:
+			if old.Error == "" {
+				old.Error = r.Error
+			}
+		case r.Error != "":
+			old.FailedConfigurations++
+			if old.ConfigurationError == "" {
+				old.ConfigurationError = r.Error
+			}
+		default:
+			old.Workloads = max(old.Workloads, r.Workloads)
+		}
+		if ok {
+			into[k] = old
 		}
 	}
 }

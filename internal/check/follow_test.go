@@ -5,12 +5,14 @@ package check
 
 import (
 	"context"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"reflect"
 	"strings"
 	"testing"
+	"time"
 )
 
 // fakeFollowHelm writes a helm that "pulls" a chart by copying
@@ -364,22 +366,113 @@ func TestGitURLAllowed(t *testing.T) {
 	}
 }
 
-// A release found in several configurations is listed once, as first
-// found, unless a later configuration couldn't render it.
+// A release the default configuration deploys is listed as it rendered
+// there, and one that doesn't render there is an error. Other
+// configurations add releases only they deploy, and count the
+// configurations a release doesn't render in, without failing it.
 func TestMergeReleases(t *testing.T) {
 	m := map[string]Release{}
 	ok := Release{Owner: "HelmRelease a/x", Source: "s", Release: "x", Namespace: "a", Workloads: 2}
 	failed := ok
 	failed.Workloads, failed.Error = 0, "boom"
-	other := ok
-	other.Source = "t"
-	mergeReleases(m, []Release{ok, other})
-	mergeReleases(m, []Release{failed})
-	mergeReleases(m, []Release{ok})
-	if got := sortedReleases(m); !reflect.DeepEqual(got, []Release{failed, other}) {
-		t.Errorf("merged %+v", got)
+	later := failed
+	later.Error = "later"
+	bigger := ok
+	bigger.Workloads = 3
+	broken := Release{Owner: "HelmRelease a/y", Source: "s", Release: "y", Namespace: "a", Error: "bad"}
+	optional := Release{Owner: "HelmRelease a/z", Source: "s", Release: "z", Namespace: "a", Error: "needs a value"}
+	mergeReleases(m, []Release{ok, broken}, true)
+	mergeReleases(m, []Release{failed, broken, optional}, false)
+	mergeReleases(m, []Release{later, bigger, optional}, false)
+	optionalOK := optional
+	optionalOK.Error, optionalOK.Workloads = "", 1
+	mergeReleases(m, []Release{optionalOK}, false)
+
+	wantX := ok
+	wantX.Workloads, wantX.FailedConfigurations, wantX.ConfigurationError = 3, 2, "boom"
+	wantY := broken
+	wantY.FailedConfigurations, wantY.ConfigurationError = 1, "bad"
+	wantZ := Release{Owner: "HelmRelease a/z", Source: "s", Release: "z", Namespace: "a", Workloads: 1, Optional: true,
+		FailedConfigurations: 2, ConfigurationError: "needs a value"}
+	if got := sortedReleases(m); !reflect.DeepEqual(got, []Release{wantX, wantY, wantZ}) {
+		t.Errorf("merged\n%+v\nwant\n%+v", got, []Release{wantX, wantY, wantZ})
+	}
+	// A release the default configuration deploys twice, from two charts,
+	// is an error if either fails.
+	twice := map[string]Release{}
+	mergeReleases(twice, []Release{ok, failed}, true)
+	if got := twice[ok.Owner+"\x00s\x00a/x"]; got.Error != "boom" || got.FailedConfigurations != 0 {
+		t.Errorf("a default release that fails once: %+v", got)
 	}
 	if got := sortedReleases(map[string]Release{}); got == nil || len(got) != 0 {
 		t.Errorf("no releases: %#v, want an empty list", got)
+	}
+}
+
+func TestReleasesText(t *testing.T) {
+	var out strings.Builder
+	r := &Result{Charts: []string{"./web"}, Releases: []Release{
+		{Owner: "HelmRelease a/x", Source: "chart x from https://c.example", Workloads: 1, Optional: true, Note: "a note"},
+		{Owner: "HelmRelease a/y", Skipped: "its HelmRepository a/r isn't in the rendered manifests"},
+	}}
+	r.releasesText(func(format string, args ...any) { fmt.Fprintf(&out, format, args...) })
+	want := "\nFollowed releases (2), rendered with the values the chart gives them; their images are checked above:\n" +
+		"  - HelmRelease a/x · chart x from https://c.example · 1 workload · only in other configurations\n" +
+		"    note: a note\n" +
+		"  ⚠ HelmRelease a/y isn't followed: its HelmRepository a/r isn't in the rendered manifests\n" +
+		"  1 release isn't followed, so its images aren't checked: gapdrill run sees them.\n"
+	if out.String() != want {
+		t.Errorf("got\n%s\nwant\n%s", out.String(), want)
+	}
+	out.Reset()
+	(&Result{Charts: []string{"a", "b"}, Releases: []Release{}}).releasesText(func(format string, args ...any) { fmt.Fprintf(&out, format, args...) })
+	if want := "\nFollowed releases: the charts deploy no Flux HelmReleases or Argo CD Applications.\n"; out.String() != want {
+		t.Errorf("no releases: %q", out.String())
+	}
+}
+
+// A command that stops answering fails its release, with the programs it
+// started, and a failed git command names its subcommand.
+func TestFollowCommandsEnd(t *testing.T) {
+	bin := t.TempDir()
+	helm := filepath.Join(bin, "helm")
+	write(t, helm, "#!/bin/sh\n[ \"$1\" = template ] && { printf 'coalesce.go:286: warning: a warning\\nError: the error\\n' >&2; exit 1; }\nsleep 30\n")
+	if err := os.Chmod(helm, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	old := commandTimeout
+	commandTimeout = 300 * time.Millisecond
+	t.Cleanup(func() { commandTimeout = old })
+	repo := gitRepo(t, map[string]string{"README": "no chart\n"})
+
+	start := time.Now()
+	f := newFollower(context.Background(), Input{HelmBin: helm}, t.TempDir())
+	_, rs := f.follow(`apiVersion: source.toolkit.fluxcd.io/v1
+kind: HelmRepository
+metadata: {name: r}
+spec: {url: "https://charts.example"}
+---
+apiVersion: helm.toolkit.fluxcd.io/v2
+kind: HelmRelease
+metadata: {name: slow}
+spec: {chart: {spec: {chart: slow, sourceRef: {kind: HelmRepository, name: r}}}}
+---
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata: {name: gone}
+spec: {source: {repoURL: "`+repo+`-gone", targetRevision: v1, path: chart}}
+`, "ns", 0, nil)
+	if elapsed := time.Since(start); elapsed > 5*time.Second {
+		t.Errorf("took %s: the sleep outlived its helm", elapsed)
+	}
+	if len(rs) != 2 || rs[0].Error != "helm pull: timed out after 300ms" || !strings.HasPrefix(rs[1].Error, "git fetch: ") {
+		t.Errorf("releases: %+v", rs)
+	}
+	// Helm's warnings before its error are left out.
+	if _, err := f.run(helm, nil, "template", "x", "."); err == nil || err.Error() != "helm template: Error: the error" {
+		t.Errorf("a helm error after warnings: %v", err)
+	}
+	if got := subcommand([]string{"-C", "dir", "-c", "a=b", "checkout", "-q"}); got != "checkout" {
+		t.Errorf("subcommand: %q", got)
 	}
 }

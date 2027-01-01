@@ -52,7 +52,7 @@ need kind: it's built in.
 Download a release for Linux or macOS, on amd64 or arm64:
 
 ```sh
-VERSION=v0.5.0
+VERSION=v0.6.0
 OS=$(uname -s | tr '[:upper:]' '[:lower:]')
 ARCH=$(uname -m | sed -e 's/x86_64/amd64/' -e 's/aarch64/arm64/')
 curl -fsSLO "https://github.com/gapdrill/gapdrill/releases/download/${VERSION}/gapdrill_${VERSION#v}_${OS}_${ARCH}.tar.gz"
@@ -231,7 +231,7 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v7
-      - uses: gapdrill/gapdrill@v0.5.0
+      - uses: gapdrill/gapdrill@v0.6.0
         with:
           drill: gapdrill.yaml
 ```
@@ -279,7 +279,7 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v7
-      - uses: gapdrill/gapdrill@v0.5.0
+      - uses: gapdrill/gapdrill@v0.6.0
         with:
           drill: gapdrill.yaml
           fail-on: new
@@ -442,7 +442,7 @@ In CI, sign it with the Action (it needs `id-token: write` and
 `attestations: write`):
 
 ```yaml
-      - uses: gapdrill/gapdrill@v0.5.0
+      - uses: gapdrill/gapdrill@v0.6.0
         with:
           drill: gapdrill.yaml
           attest: true

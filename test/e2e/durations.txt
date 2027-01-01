@@ -7,6 +7,7 @@ TestOfflineUpgradeAndRollback 181
 TestNativeHelmUpgradeAndRollback 128
 TestInstallStopsOnAnImageItCantPull 125
 TestDemoDrillCatchesBothOfflineBugs 102
+TestRegistryOverrideDrill 90
 TestZeroConfigDrillFindsTheCronJobItself 88
 TestLearnRunListsEveryImageTheReleasePulled 77
 TestDrillShippedOCIArchive 70

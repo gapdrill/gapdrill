@@ -35,6 +35,9 @@ type Env struct {
 	Namespace   string
 	ValuesFiles []string
 	Set         map[string]string
+	// Override holds the values of a registry override drill. They're set
+	// after the release's and each upgrade's own values, so they win.
+	Override map[string]string
 	// Dir is the drill file's directory; exec operations run there.
 	Dir       string
 	Clientset kubernetes.Interface
@@ -64,7 +67,7 @@ func Run(ctx context.Context, env Env, op spec.Operation) Result {
 		if up.Version != "" {
 			args = append(args, "--version", up.Version)
 		}
-		return runHelmRevision(ctx, env, timeout, appendHelmValues(args, up.ValuesFiles, up.Set), up.Chart)
+		return runHelmRevision(ctx, env, timeout, appendHelmValues(appendHelmValues(args, up.ValuesFiles, up.Set), nil, env.Override), up.Chart)
 	case op.HelmRollback != nil:
 		return runHelmRevision(ctx, env, timeout, []string{"rollback"}, strconv.Itoa(op.HelmRollback.Revision))
 	case op.HelmTest != nil:
@@ -90,7 +93,7 @@ func HelmInstallArgs(env Env, timeout time.Duration) []string {
 		"--wait", "--timeout", timeout.String(),
 		"--kubeconfig", env.Kubeconfig,
 	}
-	return appendHelmValues(args, env.ValuesFiles, env.Set)
+	return appendHelmValues(appendHelmValues(args, env.ValuesFiles, env.Set), nil, env.Override)
 }
 
 func appendHelmValues(args, files []string, set map[string]string) []string {

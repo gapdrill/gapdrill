@@ -22,6 +22,7 @@ import (
 	"k8s.io/client-go/kubernetes"
 	"sigs.k8s.io/kind/pkg/apis/config/defaults"
 
+	"github.com/gapdrill/gapdrill/internal/check"
 	"github.com/gapdrill/gapdrill/internal/cluster"
 	"github.com/gapdrill/gapdrill/internal/docker"
 	"github.com/gapdrill/gapdrill/internal/mirror"
@@ -71,6 +72,11 @@ type Options struct {
 	// can reach the internet, and reports which failures happen only
 	// offline. Its report goes to the control directory of the report.
 	Control bool
+	// RegistryOverride drills the way a site without registry mirrors
+	// installs: the nodes get no mirrors, the bundle is served only under the
+	// site registry's name, and the charts' registry values, the named ones
+	// or with "auto" every one gapdrill check finds, point at it.
+	RegistryOverride []string
 	// online runs the drill without cutting anything off: the control run.
 	online bool
 	// Stdout receives the final summary; Stderr receives progress.
@@ -113,6 +119,15 @@ type run struct {
 	// lifetime is what the release's certificates allow, read before the
 	// cluster goes.
 	lifetime *report.OfflineLifetime
+	// override holds the values of a registry override drill. siteImages
+	// maps each reference the site registry serves to its bundle image, and
+	// siteRepos each repository it serves to the bundle's.
+	override   map[string]string
+	siteImages map[string]string
+	siteRepos  map[string]string
+	// bundleWarnings are recorded while the bundle is copied, alongside the
+	// cluster's creation, and reported once both are done.
+	bundleWarnings []string
 }
 
 // controlDir is where an online control run writes its report, inside the
@@ -287,6 +302,37 @@ func (r *run) load(ctx context.Context) error {
 			break
 		}
 	}
+	if len(r.o.RegistryOverride) > 0 {
+		return r.loadOverride(ctx)
+	}
+	return nil
+}
+
+// loadOverride finds the values of a registry override drill the way
+// gapdrill check does, rendering the charts with them.
+func (r *run) loadOverride(ctx context.Context) error {
+	if r.helmBin == "" {
+		var err error
+		if r.helmBin, err = exec.LookPath("helm"); err != nil {
+			return errors.New("helm isn't on PATH, and a registry override renders the charts to find their values")
+		}
+	}
+	res, err := check.Run(ctx, check.Input{
+		Drill: r.drill, Bundle: r.images, HelmBin: r.helmBin, KubeVersion: KubeVersion(r.drill), RegistryOverride: r.o.RegistryOverride,
+	})
+	if err != nil {
+		return fmt.Errorf("registry override: %w", err)
+	}
+	o := res.Override
+	if o.Error != "" {
+		return fmt.Errorf("registry override: the charts don't render with the override: %s", o.Error)
+	}
+	r.override = map[string]string{}
+	for _, kv := range o.Set {
+		k, v, _ := strings.Cut(kv, "=")
+		r.override[k] = v
+	}
+	r.iso.RegistryOverride = &report.RegistryOverride{Registry: o.Registry, Set: o.Set, Joined: o.Joined}
 	return nil
 }
 
@@ -370,6 +416,7 @@ func (r *run) buildReport(harnessErr error) *report.Report {
 		Pulled:        r.pulled,
 		BundleDigests: r.bundleDigests,
 		LearnedPulled: r.learned,
+		SiteImages:    r.siteImages,
 	}
 	if r.obs != nil {
 		in.Evidence = r.attributedEvidence()

@@ -76,6 +76,26 @@ func (i Image) MirrorReference(addr string) string {
 	return ref + ":" + i.Tag
 }
 
+// SiteImages returns the references a site registry serves the image
+// under: the ways a registry override can name it. They are its path under
+// the site registry, as a chart's registry value makes it
+// (site/bitnami/nginx); its path with its registry, as a registry value
+// joined to a repository that names one makes it
+// (site/quay.io/jetstack/cert-manager-controller); and for Docker Hub's
+// official images, the short name too (site/nginx as well as
+// site/library/nginx).
+func (i Image) SiteImages(site string) []Image {
+	paths := []string{i.Repository, MirrorPrefix(i.Registry) + "/" + i.Repository}
+	if name, ok := strings.CutPrefix(i.Repository, "library/"); ok && i.Registry == "docker.io" {
+		paths = append(paths, name)
+	}
+	out := make([]Image, len(paths))
+	for n, p := range paths {
+		out[n] = Image{Registry: site, Repository: p, Tag: i.Tag, Digest: i.Digest}
+	}
+	return out
+}
+
 // MirrorPrefix is the repository path component that stands for an upstream
 // registry. Ports become "_<port>", since ':' isn't allowed in repository
 // names.

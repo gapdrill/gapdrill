@@ -108,7 +108,17 @@ func (r *Report) Markdown() string {
 	} else {
 		p("- Nodes and pods could reach only the cluster and the bundle registry (iptables and ip6tables rules inside each node).\n")
 		p("- Names outside the cluster got NXDOMAIN from CoreDNS.\n")
-		p("- Every registry, including ones not in the bundle, was served by the bundle registry, with no upstream fallback.\n")
+		if o := r.Isolation.RegistryOverride; o != nil {
+			p("- Registry override: no registry mirrors. The bundle's images were served only as `%s/…`, and pulls by any other registry's name failed.\n", o.Registry)
+			if len(o.Set) > 0 {
+				p("- Values set: `%s`.\n", strings.Join(o.Set, "`, `"))
+			}
+			if len(o.Joined) > 0 {
+				p("- Left out, because the charts join them to a registry value: `%s`.\n", strings.Join(o.Joined, "`, `"))
+			}
+		} else {
+			p("- Every registry, including ones not in the bundle, was served by the bundle registry, with no upstream fallback.\n")
+		}
 	}
 	switch {
 	case r.Isolation.Learn:
@@ -165,6 +175,10 @@ func (r *Report) Outcome() (label, detail string) {
 		label = "Online control run · " + label
 		detail += " The cluster could reach the internet."
 	}
+	if o := r.Isolation.RegistryOverride; o != nil {
+		label = "Registry override · " + label
+		detail += " Images were served only as " + o.Registry + "/…."
+	}
 	if skipped := len(r.Operations) - n; skipped > 0 {
 		detail += fmt.Sprintf(" %d skipped.", skipped)
 	}
@@ -181,6 +195,8 @@ func writeFindings(b *strings.Builder, fs []Finding) {
 			what = fmt.Sprintf("**Blocked lookup** `%s`", f.Host)
 		case MissingImage:
 			what = fmt.Sprintf("**Missing image** `%s`", f.Image)
+		case NotOverridden:
+			what = fmt.Sprintf("**Not overridden** `%s`", f.Image)
 		case ImagePullFailed:
 			what = fmt.Sprintf("**Pull failed** `%s`: %s", f.Image, f.Message)
 		case ContainerFailed:

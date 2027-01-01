@@ -72,6 +72,9 @@ func TestRunRejectsInconsistentFlags(t *testing.T) {
 		{[]string{"run", "--chart", "./web", "--image", "busybox:1", "--set", "novalue"}, "want key=value"},
 		{[]string{"init", "--images", "images.txt"}, "--chart is required"},
 		{[]string{"run", "--control", "--learn"}, "--control and --learn can't be combined"},
+		{[]string{"run", "--registry-override", "auto", "--learn"}, "--registry-override and --learn can't be combined"},
+		{[]string{"run", "--registry-override", "image.registry=x"}, "--registry-override takes auto"},
+		{[]string{"run", "--registry-override", ""}, "--registry-override takes auto"},
 	} {
 		code, _, stderr := execute(t, tt.args...)
 		if code != runner.ExitUsage || !strings.Contains(stderr, tt.want) {

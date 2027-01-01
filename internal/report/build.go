@@ -47,6 +47,9 @@ type Input struct {
 	BundleDigests map[string]string
 	// LearnedPulled lists the images the nodes pulled during a learn run.
 	LearnedPulled []string
+	// SiteImages maps each reference a registry override drill served to the
+	// bundle image it served (see mirror.Image.SiteImages).
+	SiteImages map[string]string
 }
 
 // clockSlack allows for small differences between the host's clock, which
@@ -98,7 +101,7 @@ func Build(in Input) *Report {
 		}
 	}
 	for _, f := range findings(in) {
-		f.Fix = fixFor(f)
+		f.Fix = fixIn(in, f)
 		f.ID = findingID(f)
 		if w := window(ran, f.FirstSeen); w >= 0 {
 			i := index[w]
@@ -223,9 +226,18 @@ func sortFindings(fs []Finding) {
 
 // findings turns raw evidence into de-duplicated findings.
 func findings(in Input) []Finding {
+	// A registry override drill serves the bundle only under the site
+	// registry's names.
 	inBundle := make(map[string]bool, len(in.Bundle))
 	for _, b := range in.Bundle {
 		inBundle[b] = true
+	}
+	served := inBundle
+	if in.Isolation.RegistryOverride != nil {
+		served = make(map[string]bool, len(in.SiteImages))
+		for s := range in.SiteImages {
+			served[s] = true
+		}
 	}
 	acc := &accumulator{index: map[string]int{}}
 
@@ -235,7 +247,16 @@ func findings(in Input) []Finding {
 		switch e.Kind {
 		case evidence.ImagePullFailed:
 			ref := canonical(e.Image)
-			if inBundle[ref] {
+			if site, ok := notOverridden(in, ref); ok {
+				missing[ref] = true
+				acc.add("public/"+ref+"/"+owner(e.Pod), Finding{
+					Kind: NotOverridden, Image: ref, Pod: e.Pod, FirstSeen: e.Time,
+					Message: fmt.Sprintf("%s pulled %s by that registry's name. The registry override didn't move it to %s, the only registry the site serves images from.%s",
+						who(e.Pod), ref, site, notInBundle(inBundle[ref])),
+				})
+				continue
+			}
+			if served[ref] {
 				acc.add("pull/"+ref+"/"+owner(e.Pod), Finding{
 					Kind: ImagePullFailed, Image: ref, Pod: e.Pod, FirstSeen: e.Time,
 					Message: fmt.Sprintf("%s couldn't pull %s, although it is in the bundle: %s", who(e.Pod), ref, oneLine(e.Message)),
@@ -266,7 +287,19 @@ func findings(in Input) []Finding {
 			continue
 		}
 		ref := canonical(e.Image)
-		if missing[ref] || inBundle[ref] {
+		if missing[ref] {
+			continue
+		}
+		if site, ok := notOverridden(in, ref); ok {
+			missing[ref] = true
+			acc.add("public/"+ref+"/", Finding{
+				Kind: NotOverridden, Image: ref, FirstSeen: e.Time,
+				Message: fmt.Sprintf("Something in the cluster requested %s by that registry's name. The registry override didn't move it to %s, the only registry the site serves images from.%s",
+					ref, site, notInBundle(inBundle[ref])),
+			})
+			continue
+		}
+		if served[ref] {
 			continue
 		}
 		missing[ref] = true
@@ -373,4 +406,25 @@ func firstLine(s string) string {
 
 func oneLine(s string) string {
 	return strings.Join(strings.Fields(s), " ")
+}
+
+// notOverridden reports whether ref names another registry than the site
+// registry of a registry override drill, and gives the site registry.
+func notOverridden(in Input, ref string) (site string, ok bool) {
+	o := in.Isolation.RegistryOverride
+	if o == nil {
+		return "", false
+	}
+	img, err := mirror.Parse(ref)
+	if err != nil || img.Registry == o.Registry {
+		return "", false
+	}
+	return o.Registry, true
+}
+
+func notInBundle(inBundle bool) string {
+	if inBundle {
+		return ""
+	}
+	return " It isn't in the bundle either."
 }

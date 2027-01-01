@@ -7,6 +7,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"net/netip"
 	"path"
 	"path/filepath"
@@ -21,6 +22,7 @@ import (
 	"k8s.io/client-go/kubernetes"
 	"k8s.io/client-go/tools/clientcmd"
 
+	"github.com/gapdrill/gapdrill/internal/check"
 	"github.com/gapdrill/gapdrill/internal/cluster"
 	"github.com/gapdrill/gapdrill/internal/dnsmon"
 	"github.com/gapdrill/gapdrill/internal/evidence"
@@ -55,6 +57,9 @@ func (r *run) prepare(ctx context.Context) error {
 		})
 	}()
 	wg.Wait()
+	for _, w := range r.bundleWarnings {
+		r.warnIsolation("%s", w)
+	}
 	if err := errors.Join(bundleErr, clusterErr); err != nil {
 		return err
 	}
@@ -91,8 +96,52 @@ func (r *run) prepareBundle(ctx context.Context) error {
 			return err
 		}
 		r.bundleDigests[img.String()] = digest
+		if r.override != nil {
+			if err := r.serveAsSite(ctx, img, digest); err != nil {
+				return err
+			}
+		}
 	}
 	return nil
+}
+
+// serveAsSite serves a bundle image under the site registry's names for it.
+// Two bundle images can move to the same name, such as docker.io/acme/web
+// and quay.io/acme/web: the first keeps it.
+func (r *run) serveAsSite(ctx context.Context, img mirror.Image, digest string) error {
+	if r.siteImages == nil {
+		r.siteImages, r.siteRepos = map[string]string{}, map[string]string{}
+	}
+	for _, site := range img.SiteImages(check.OverrideRegistry) {
+		if first, ok := r.siteImages[site.String()]; ok {
+			r.bundleWarnings = append(r.bundleWarnings, fmt.Sprintf("%s and %s both move to %s; the site registry serves %s", first, img, site, first))
+			continue
+		}
+		if err := r.registry.Alias(ctx, img, digest, site); err != nil {
+			return err
+		}
+		r.siteImages[site.String()] = img.String()
+		r.siteRepos[site.Registry+"/"+site.Repository] = img.Registry + "/" + img.Repository
+	}
+	return nil
+}
+
+// bundleName gives the bundle's name for an image a registry override drill
+// served under the site registry's name, keeping its tag or digest, and
+// returns other references as they are.
+func (r *run) bundleName(ref string) string {
+	img, err := mirror.Parse(ref)
+	if err != nil {
+		return ref
+	}
+	repo, ok := r.siteRepos[img.Registry+"/"+img.Repository]
+	if !ok {
+		return ref
+	}
+	if img.Digest != "" {
+		return repo + "@" + img.Digest
+	}
+	return repo + ":" + img.Tag
 }
 
 // isolate points containerd at the bundle registry, makes CoreDNS answer
@@ -104,6 +153,18 @@ func (r *run) isolate(ctx context.Context) error {
 	if r.o.Learn || r.o.online {
 		files = mirror.LearnHostsFiles(r.registry.NodeAddr, r.registries())
 	}
+	if r.override != nil {
+		site := mirror.SiteHostsFiles(r.registry.NodeAddr, check.OverrideRegistry)
+		if r.o.online {
+			// Online, other registries' names fall back to the registries
+			// themselves, so the control run tells a value that didn't move
+			// an image from any other failure.
+			delete(site, "_default/hosts.toml")
+			maps.Copy(files, site)
+		} else {
+			files = site
+		}
+	}
 	for _, node := range nodes {
 		for rel, content := range files {
 			if err := r.cluster.WriteFile(ctx, node, path.Join(mirror.HostsDir, rel), content); err != nil {
@@ -111,9 +172,12 @@ func (r *run) isolate(ctx context.Context) error {
 			}
 		}
 	}
-	if r.o.Learn || r.o.online {
+	switch {
+	case r.override != nil && !r.o.online:
+		r.p.detail("containerd on %d node%s pulls only images named %s/…, from the bundle registry at %s; no other registry's names are served", len(nodes), plural(len(nodes)), check.OverrideRegistry, r.registry.NodeAddr)
+	case r.o.Learn || r.o.online:
 		r.p.detail("containerd on %d node%s asks the bundle registry at %s first, then the image's own registry", len(nodes), plural(len(nodes)), r.registry.NodeAddr)
-	} else {
+	default:
 		r.p.detail("containerd on %d node%s pulls only from the bundle registry at %s", len(nodes), plural(len(nodes)), r.registry.NodeAddr)
 	}
 	if r.o.online {
@@ -380,6 +444,7 @@ func (r *run) operations(ctx context.Context) error {
 		Namespace:      r.drill.Release.Namespace,
 		ValuesFiles:    r.drill.ValuesFiles(),
 		Set:            r.drill.Release.Set,
+		Override:       r.override,
 		Dir:            r.drill.Dir,
 		Clientset:      r.cs,
 		SkipNamespaces: observe.SystemNamespaces,
@@ -442,11 +507,11 @@ func (r *run) collect() {
 				case req.Status == 404:
 					misses = append(misses, req)
 				case req.Status >= 200 && req.Status < 300:
-					r.pulled = append(r.pulled, req.UpstreamReference(r.registries()))
+					r.pulled = append(r.pulled, r.bundleName(req.UpstreamReference(r.servedRegistries())))
 				}
 			}
 			for _, req := range registry.WithoutDigestFollowUps(misses) {
-				r.obs.Add(evidence.Item{Kind: evidence.ManifestNotFound, Time: req.Time, Image: req.UpstreamReference(r.registries())})
+				r.obs.Add(evidence.Item{Kind: evidence.ManifestNotFound, Time: req.Time, Image: req.UpstreamReference(r.servedRegistries())})
 			}
 		} else {
 			r.p.debugf("registry logs: %v", err)
@@ -513,6 +578,16 @@ func (r *run) attributedEvidence() []evidence.Item {
 		out = append(out, e)
 	}
 	return out
+}
+
+// servedRegistries lists the registries whose names the bundle registry
+// serves images under: the bundle's, and a registry override drill's site
+// registry.
+func (r *run) servedRegistries() []string {
+	if r.override != nil {
+		return append(r.registries(), check.OverrideRegistry)
+	}
+	return r.registries()
 }
 
 func (r *run) registries() []string {

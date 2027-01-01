@@ -7,6 +7,7 @@ import (
 	"context"
 	"fmt"
 	"path/filepath"
+	"slices"
 	"sort"
 	"time"
 
@@ -58,7 +59,13 @@ func (r *run) chartImages() *report.ChartImages {
 	}
 	sort.Strings(c.Declared)
 
-	used := r.obs.UsedImages()
+	// The charts declare the bundle's names for images a registry override
+	// drill served under the site registry's.
+	used := map[string][]string{}
+	for img, workloads := range r.obs.UsedImages() {
+		name := r.bundleName(img)
+		used[name] = mergeWorkloads(used[name], workloads)
+	}
 	for img, workloads := range used {
 		c.Used = append(c.Used, report.UsedImage{Image: img, Workloads: workloads})
 	}
@@ -90,4 +97,11 @@ func uniqueCharts(refs []spec.ChartRef) []spec.ChartRef {
 		}
 	}
 	return out
+}
+
+// mergeWorkloads adds b's workloads to a, sorted and without repeats.
+func mergeWorkloads(a, b []string) []string {
+	out := append(slices.Clone(a), b...)
+	sort.Strings(out)
+	return slices.Compact(out)
 }

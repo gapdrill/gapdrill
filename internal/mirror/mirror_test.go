@@ -101,3 +101,49 @@ func TestHostsFilesNeverFallBackUpstream(t *testing.T) {
 		t.Errorf("_default should only set server:\n%s", files["_default/hosts.toml"])
 	}
 }
+
+func TestSiteHostsFilesServeOnlyTheSiteRegistry(t *testing.T) {
+	files := SiteHostsFiles("172.18.0.3:5000", "registry.gapdrill.invalid")
+	if len(files) != 2 {
+		t.Fatalf("want _default and the site registry only, got %d files", len(files))
+	}
+	want := `server = "http://172.18.0.3:5000"
+
+[host."http://172.18.0.3:5000/v2/registry.gapdrill.invalid"]
+  capabilities = ["pull", "resolve"]
+  override_path = true
+`
+	if !strings.HasSuffix(files["registry.gapdrill.invalid/hosts.toml"], want) {
+		t.Errorf("the site registry's file:\n%s", files["registry.gapdrill.invalid/hosts.toml"])
+	}
+	// Other registries' pulls reach the bundle registry's root, where nothing
+	// is copied, and never go upstream.
+	if d := files["_default/hosts.toml"]; !strings.HasSuffix(d, "\nserver = \"http://172.18.0.3:5000\"\n") || strings.Contains(d, "[host.") {
+		t.Errorf("_default:\n%s", d)
+	}
+}
+
+func TestSiteImages(t *testing.T) {
+	const digest = "sha256:0000000000000000000000000000000000000000000000000000000000000001"
+	refs := func(ref string) []string {
+		img, err := Parse(ref)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var out []string
+		for _, s := range img.SiteImages("site.example") {
+			out = append(out, s.String())
+		}
+		return out
+	}
+	for ref, want := range map[string][]string{
+		"busybox:1.37.0":                    {"site.example/library/busybox:1.37.0", "site.example/docker.io/library/busybox:1.37.0", "site.example/busybox:1.37.0"},
+		"docker.io/bitnami/nginx:1":         {"site.example/bitnami/nginx:1", "site.example/docker.io/bitnami/nginx:1"},
+		"quay.io/library/app:2":             {"site.example/library/app:2", "site.example/quay.io/library/app:2"},
+		"localhost:5000/team/app@" + digest: {"site.example/team/app@" + digest, "site.example/localhost_5000/team/app@" + digest},
+	} {
+		if got := refs(ref); strings.Join(got, " ") != strings.Join(want, " ") {
+			t.Errorf("%s: got %v, want %v", ref, got, want)
+		}
+	}
+}

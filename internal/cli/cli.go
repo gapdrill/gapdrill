@@ -145,6 +145,7 @@ func (a *autoFlags) drill() (*spec.Drill, error) {
 func newRun(stdout, stderr io.Writer) *cobra.Command {
 	o := runner.Options{Stdout: stdout, Stderr: stderr}
 	var auto autoFlags
+	var registryOverride string
 	cmd := &cobra.Command{
 		Use:   "run",
 		Short: "Run a drill",
@@ -160,15 +161,33 @@ reach the internet, after the first is gone. The report then says which
 failed operations fail only offline, and which fail online too, so the
 network isn't their cause. The exit code is the offline drill's.
 
+With --registry-override, the drill installs the way a site that can't
+configure registry mirrors does: the nodes get no mirrors, the bundle's
+images are served only as registry.gapdrill.invalid/PATH, and the charts'
+registry values point there: the named ones, or with auto the ones
+gapdrill check --registry-override auto finds. A pod that pulls an image by
+any other registry's name fails, and the report names the image and the
+workload.
+
 Exit codes: 0 every operation passed; 1 an operation failed; 2 the drill
 couldn't run (setup, isolation or verification failed); 3 invalid input.`,
 		Example: `  gapdrill run                                          # reads ./gapdrill.yaml
   gapdrill run --chart ./charts/web --images images.txt
-  gapdrill run --control                                # on failure, rerun online to find the cause`,
+  gapdrill run --control                                # on failure, rerun online to find the cause
+  gapdrill run --registry-override auto                 # no mirrors: every image must come from the site's registry`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			if o.Control && o.Learn {
 				return errors.New("--control and --learn can't be combined: a learn run already pulls images online")
+			}
+			if cmd.Flags().Changed("registry-override") {
+				if o.Learn {
+					return errors.New("--registry-override and --learn can't be combined: a learn run pulls images by their own registries' names")
+				}
+				var err error
+				if o.RegistryOverride, err = registryValues(registryOverride); err != nil {
+					return err
+				}
 			}
 			if auto.chart != "" {
 				if cmd.Flags().Changed("file") {
@@ -203,6 +222,7 @@ couldn't run (setup, isolation or verification failed); 3 invalid input.`,
 	f.BoolVarP(&o.Verbose, "verbose", "v", false, "print details of each phase")
 	f.BoolVar(&o.Learn, "learn", false, "let the nodes pull images the bundle lacks from their own registries (pods stay offline), and write every image the release pulled to images.learned.txt")
 	f.BoolVar(&o.Control, "control", false, "if the drill fails, run it again online on a fresh cluster and report which failures happen only offline")
+	f.StringVar(&registryOverride, "registry-override", "", "drill with no registry mirrors: serve the bundle only under a site registry's name and point the chart values that set the image registry (comma-separated, or auto) at it")
 	return cmd
 }
 

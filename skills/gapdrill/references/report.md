@@ -23,7 +23,7 @@ Check `gapdrill compare --help` for availability in the installed CLI.
 | `bundle.images` | The bundle's images, as canonical references |
 | `bundle.archiveDigest` | SHA-256 of the entire staged OCI image-layout tar, when one was used. |
 | `bundle.notPulled` | Bundle images no node pulled during the drill. Left out when the drill couldn't run or no operation ran. |
-| `isolation` | `verified` and `reachableBefore` (the node probe), `podVerified`, `podReachableBefore` and `probePods` (the probe from a pod's network, v0.3.0+), `probeURL`, `rejectedPackets`, `warnings`, `learn` (true in a learn run) and `online` (true in an online control run, v0.5.0+) |
+| `isolation` | `verified` and `reachableBefore` (the node probe), `podVerified`, `podReachableBefore` and `probePods` (the probe from a pod's network, v0.3.0+), `probeURL`, `rejectedPackets`, `warnings`, `learn` (true in a learn run), `online` (true in an online control run, v0.5.0+) and `registryOverride` (v0.7.0+, a registry override drill: `registry`, the values `set` and the ones left out as `joined`) |
 | `operations[]` | One entry per operation that ran or was skipped (fields below) |
 | `unattributedFindings[]` | Findings outside every operation's window |
 | `learnedImages[]` | Learn runs only: `{image, inBundle}` for every image the release pulled |
@@ -55,7 +55,7 @@ named step to pass. Repeat the flag for each required operation. Include
 
 | Field | Meaning |
 |---|---|
-| `kind` | `missing-image`, `network-lookup`, `image-pull-failed` or `container-failed` |
+| `kind` | `missing-image`, `not-overridden` (v0.7.0+), `network-lookup`, `image-pull-failed` or `container-failed` |
 | `message` | A full sentence, such as `CronJob demo-cleanup needs docker.io/library/busybox:1.37.0, which isn't in the bundle.` |
 | `image` | The image, for image findings |
 | `host` | The name looked up, for `network-lookup` |

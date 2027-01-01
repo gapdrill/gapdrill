@@ -70,6 +70,9 @@ type Isolation struct {
 	NodeVerified        bool   `json:"nodeVerified"`
 	PodReachableBefore  bool   `json:"podReachableBefore"`
 	PodVerified         bool   `json:"podVerified"`
+	// RegistryOverride is set when the drill had no registry mirrors and
+	// served the bundle only under a site registry's name.
+	RegistryOverride *report.RegistryOverride `json:"registryOverride,omitempty"`
 }
 
 // Bundle is what the site had.
@@ -133,6 +136,7 @@ func NewPredicate(r *report.Report, raw []byte) Predicate {
 			ProbeURL:            r.Isolation.ProbeURL,
 			NodeReachableBefore: r.Isolation.ReachableBefore, NodeVerified: r.Isolation.Verified,
 			PodReachableBefore: r.Isolation.PodReachableBefore, PodVerified: r.Isolation.PodVerified,
+			RegistryOverride: r.Isolation.RegistryOverride,
 		},
 		Bundle:     Bundle{Format: "image list", ArchiveDigest: r.Bundle.ArchiveDigest, Images: r.Bundle.Images},
 		Operations: []Operation{},

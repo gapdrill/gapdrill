@@ -103,7 +103,7 @@ cannot establish a strict offline run, 3 invalid report or command input.`,
 		minLifetime = d
 		return nil
 	})
-	cmd.Flags().StringArrayVar(&allowHosts, "allow-host", nil, "an allow-list entry the site lets through, as gapdrill run --allow-host takes it (repeatable, or comma-separated); a report whose drill let through an entry not listed fails")
+	cmd.Flags().StringArrayVar(&allowHosts, "allow-host", nil, "an allow-list entry the site lets through, as gapdrill run --allow-host takes it (repeatable, comma-separated, or @FILE); a report whose drill let through an entry not listed fails")
 	cmd.Flags().BoolVar(&declaredImages, "require-declared-images", false, "also require the chart's helm.sh/images annotation (HIP-0015) to list every image the release used")
 	registerArchiveDigest(cmd, &archiveDigest)
 	return cmd

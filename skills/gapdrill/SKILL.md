@@ -52,8 +52,10 @@ host; only the cluster is offline.
    Learn mode and CLI comparison require v0.2.0 or later, and `gapdrill check`
    v0.4.0. Attestations, `check --configurations pairwise`,
    `check --registry-override` and `run --control` require v0.5.0,
-   `check --follow-releases` v0.6.0, `run --registry-override` v0.7.0, and `run --allow-host` and `verify-report --allow-host` v0.8.0. Check `gapdrill version` and the
-   commands' `--help` on the installed binary.
+   `check --follow-releases` v0.6.0, `run --registry-override` v0.7.0,
+   `run --allow-host` and `verify-report --allow-host` v0.8.0, and
+   `run --find-allow-list` and `--allow-host @FILE` v0.9.0. Check
+   `gapdrill version` and the commands' `--help` on the installed binary.
 2. **Budget the time.** A drill takes minutes: the demo takes about three,
    mostly creating the cluster. `--timeout` (default `30m`) bounds the whole
    drill. Give the command a timeout longer than that, or run it in the
@@ -73,6 +75,7 @@ host; only the cluster is offline.
 | Know whether a chart works offline | `gapdrill run --chart CHART --images images.txt` |
 | Know whether a chart works at a site that can't configure registry mirrors and installs with `global.imageRegistry` or similar (v0.7.0+) | `gapdrill run --chart CHART --images images.txt --registry-override auto`: no mirrors, the bundle served only as `registry.gapdrill.invalid/…`; a `not-overridden` finding names each workload that pulled by another registry's name |
 | Know whether a chart works at a site that lets a few hosts through its firewall (v0.8.0+) | `gapdrill run --chart CHART --images images.txt --allow-host pypi.org:443,10.20.0.0/16`: each name resolves to the addresses it has as the drill begins, and only those are reachable; `isolation.allowedHosts` lists who looked up each name, and `verify-report --allow-host` must list every entry |
+| Find what a site must allow for a chart to work (v0.9.0+) | `gapdrill run --chart CHART --images images.txt --find-allow-list`: runs drills, each on a fresh cluster (a minute or more each; `--max-drills`, 25 by default, bounds them), and writes `allow-list.txt` (give it to the firewall team; `--allow-host @allow-list.txt` reads it back), `allow-list.md` with the drill that failed without each host, `allow-list.json` and each drill's report in `steps/NN/`; exit 0 found, 1 no list of names makes it pass |
 | Tell offline failures from others (v0.5.0+) | Add `--control`: a failed drill runs again online, and `report.json`'s `control.operations[].cause` says `offline` or `notOffline` for each failure |
 | Build or check the bundle's image list | A learn run (`--learn`), then a strict run with the learned list |
 | Test more than the install, CronJobs and tests | `gapdrill init`, edit `gapdrill.yaml`, `gapdrill validate`, `gapdrill run` |

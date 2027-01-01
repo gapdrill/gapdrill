@@ -213,6 +213,21 @@ allowed more than the site does.
 gapdrill run --allow-host pypi.org:443,files.pythonhosted.org:443,10.20.0.0/16
 ```
 
+Don't know what to allow? From v0.9.0, `--find-allow-list` finds out. It
+runs drill after drill, each on a fresh cluster: it allows the hosts the
+failing operations looked up until a drill passes, leaves out the ones
+nothing then looked up, and shrinks the rest with QuickXplain until, without
+any one host left, a drill fails. `allow-list.txt` is the list for the
+firewall team, with the drill that failed without each host, and
+`--allow-host @allow-list.txt` drills with it. `--max-drills` (25) bounds
+the search.
+[Design](docs/design/0017-minimal-allow-list.md)
+
+```sh
+gapdrill run --find-allow-list
+gapdrill run --allow-host @gapdrill-report/allow-list.txt
+```
+
 To exercise more than that, write the drill to a file and add the operations
 your users depend on:
 

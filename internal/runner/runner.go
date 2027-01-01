@@ -147,13 +147,14 @@ const controlDir = "control"
 
 // Run runs a drill and returns the process exit code.
 func Run(ctx context.Context, o Options) int {
-	_, code := execute(ctx, o)
+	_, code, _ := execute(ctx, o)
 	return code
 }
 
-// execute runs a drill and returns its report, nil if the drill couldn't be
-// loaded, and the process exit code.
-func execute(ctx context.Context, o Options) (*report.Report, int) {
+// execute runs a drill and returns its report and the process exit code.
+// When the drill couldn't be loaded, the report is nil and the error says
+// why.
+func execute(ctx context.Context, o Options) (*report.Report, int, error) {
 	if o.ProbeURL == "" {
 		o.ProbeURL = DefaultProbeURL
 	}
@@ -167,9 +168,9 @@ func execute(ctx context.Context, o Options) (*report.Report, int) {
 	if err != nil {
 		r.p.errorf("%v", err)
 		if runCtx.Err() != nil {
-			return nil, ExitError
+			return nil, ExitError, err
 		}
-		return nil, ExitUsage
+		return nil, ExitUsage, err
 	}
 	r.p.header(r.drill, len(r.images))
 
@@ -192,15 +193,15 @@ func execute(ctx context.Context, o Options) (*report.Report, int) {
 	r.p.summary(o.Stdout, rep, paths)
 	if writeErr != nil {
 		r.p.errorf("write report: %v", writeErr)
-		return rep, ExitError
+		return rep, ExitError, nil
 	}
 	switch rep.Verdict {
 	case report.Passed:
-		return rep, ExitPassed
+		return rep, ExitPassed, nil
 	case report.Failed:
-		return rep, ExitFailed
+		return rep, ExitFailed, nil
 	default:
-		return rep, ExitError
+		return rep, ExitError, nil
 	}
 }
 
@@ -213,7 +214,7 @@ func (r *run) control(ctx context.Context, offline *report.Report) *report.Contr
 	o.ReportDir = filepath.Join(r.o.ReportDir, controlDir)
 	o.Stdout = io.Discard
 	r.p.printf("\nOnline control run: the drill failed offline, so it runs again on a fresh cluster that can reach the internet.\n")
-	online, _ := execute(ctx, o)
+	online, _, _ := execute(ctx, o)
 	if online == nil {
 		online = &report.Report{Verdict: report.Errored, Error: "the drill couldn't be loaded again"}
 	}

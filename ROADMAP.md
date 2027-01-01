@@ -118,7 +118,7 @@ umbrella chart such as Big Bang, whose GitOps objects install the rest.
   ([idea 14](docs/ideas.md#14-registry-override-drills),
   [design](docs/design/0015-registry-override-drill.md)).
 
-## v0.8: the networks sites really have
+## v0.8 and v0.9: the networks sites really have
 
 Few disconnected sites have no network at all. Most allow a few hosts or a
 proxy.
@@ -128,14 +128,17 @@ proxy.
   to the addresses it had as the drill began, and reports who used each
   ([idea 6](docs/ideas.md#6-restricted-networks-proxies-and-allow-lists),
   [design](docs/design/0016-allow-list-drills.md)).
+- **A minimal allow-list** (done in v0.9). `gapdrill run --find-allow-list`
+  grows an allow-list from the hosts failing drills looked up, then shrinks
+  it with QuickXplain until, without any one host, a drill fails, and writes
+  it for the firewall team with the drill that failed without each host
+  ([idea 17](docs/ideas.md#17-the-smallest-allow-list),
+  [design](docs/design/0017-minimal-allow-list.md)).
 - Proxy drills: only an HTTP proxy is reachable, and the report names the
   workloads that bypassed it (the rest of idea 6).
-- The smallest allow-list a release needs, found by delta debugging over the
-  hosts a learn run saw and written as a NetworkPolicy and a firewall list
-  ([idea 17](docs/ideas.md#17-the-smallest-allow-list)).
 - Blocked connections attributed to the pods that made them.
 
-## v0.9: more places to run
+## v0.10: more places to run
 
 - Podman, and k3s through k3d, next to kind.
 - Multi-architecture runs.

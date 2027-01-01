@@ -2,6 +2,7 @@
 # v4.3.2). shard.sh balances the shards with them. A test missing here
 # counts as 120 seconds; refresh the numbers when the shards drift apart.
 TestControlRunTellsOfflineFailuresFromOthers 200
+TestFindAllowList 190
 TestPromotionGateOnShippedArchive 185
 TestOfflineUpgradeAndRollback 181
 TestNativeHelmUpgradeAndRollback 128

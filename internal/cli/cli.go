@@ -147,6 +147,8 @@ func newRun(stdout, stderr io.Writer) *cobra.Command {
 	var auto autoFlags
 	var registryOverride string
 	var allowHosts []string
+	var findAllowList bool
+	var maxDrills int
 	cmd := &cobra.Command{
 		Use:   "run",
 		Short: "Run a drill",
@@ -175,15 +177,28 @@ hosts through its firewall. Each allowed name resolves, to the addresses it
 has as the drill begins, and only those addresses (and the port, if given)
 are reachable. Every other name still gets NXDOMAIN and every other address
 is still rejected. The report lists which workloads looked up each allowed
-name, and which allowed names nothing used.
+name, and which allowed names nothing used. --allow-host @FILE reads the
+entries from a file, one or more per line.
+
+With --find-allow-list, gapdrill runs drill after drill, each on a fresh
+cluster, to find a minimal allow-list for the release: it allows the hosts
+the failing operations looked up until a drill passes, then drops hosts
+until, without any one that is left, a drill fails. --allow-host entries
+are allowed in every drill and never dropped. It writes allow-list.txt, to
+hand to the firewall team or drill with --allow-host @FILE, and
+allow-list.md with the drill that failed without each host. --max-drills
+bounds the search, and --timeout each drill.
 
 Exit codes: 0 every operation passed; 1 an operation failed; 2 the drill
-couldn't run (setup, isolation or verification failed); 3 invalid input.`,
+couldn't run (setup, isolation or verification failed); 3 invalid input.
+With --find-allow-list: 0 an allow-list was found; 1 none makes the drill
+pass; 2 a drill couldn't run; 3 invalid input.`,
 		Example: `  gapdrill run                                          # reads ./gapdrill.yaml
   gapdrill run --chart ./charts/web --images images.txt
   gapdrill run --control                                # on failure, rerun online to find the cause
   gapdrill run --registry-override auto                 # no mirrors: every image must come from the site's registry
-  gapdrill run --allow-host pypi.org:443,10.20.0.0/16   # a site that lets a few hosts through`,
+  gapdrill run --allow-host pypi.org:443,10.20.0.0/16   # a site that lets a few hosts through
+  gapdrill run --find-allow-list                        # the fewest hosts the release needs let through`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			if o.Control && o.Learn {
@@ -200,6 +215,18 @@ couldn't run (setup, isolation or verification failed); 3 invalid input.`,
 			}
 			if o.AllowHosts, err = allowList(allowHosts); err != nil {
 				return err
+			}
+			if findAllowList {
+				for _, name := range []string{"control", "learn", "keep"} {
+					if cmd.Flags().Changed(name) {
+						return fmt.Errorf("--find-allow-list and --%s can't be combined: the search runs many drills, each on its own cluster", name)
+					}
+				}
+				if maxDrills < 1 {
+					return errors.New("--max-drills must be at least 1")
+				}
+			} else if cmd.Flags().Changed("max-drills") {
+				return errors.New("--max-drills needs --find-allow-list")
 			}
 			if auto.chart != "" {
 				if cmd.Flags().Changed("file") {
@@ -218,7 +245,11 @@ couldn't run (setup, isolation or verification failed); 3 invalid input.`,
 				}
 			}
 			o.ArchiveDigest = auto.archiveDigest
-			if code := runner.Run(cmd.Context(), o); code != runner.ExitPassed {
+			run := runner.Run
+			if findAllowList {
+				run = func(ctx context.Context, o runner.Options) int { return runner.FindAllowList(ctx, o, maxDrills) }
+			}
+			if code := run(cmd.Context(), o); code != runner.ExitPassed {
 				return exitError{code}
 			}
 			return nil
@@ -234,7 +265,9 @@ couldn't run (setup, isolation or verification failed); 3 invalid input.`,
 	f.BoolVarP(&o.Verbose, "verbose", "v", false, "print details of each phase")
 	f.BoolVar(&o.Learn, "learn", false, "let the nodes pull images the bundle lacks from their own registries (pods stay offline), and write every image the release pulled to images.learned.txt")
 	f.BoolVar(&o.Control, "control", false, "if the drill fails, run it again online on a fresh cluster and report which failures happen only offline")
-	f.StringArrayVar(&allowHosts, "allow-host", nil, "let the cluster reach a host, address or address range, optionally with :PORT, as a site's allow-list does (repeatable, or comma-separated)")
+	f.StringArrayVar(&allowHosts, "allow-host", nil, "let the cluster reach a host, address or address range, optionally with :PORT, as a site's allow-list does (repeatable, comma-separated, or @FILE)")
+	f.BoolVar(&findAllowList, "find-allow-list", false, "run drills to find a minimal allow-list for the release, and write it to allow-list.txt")
+	f.IntVar(&maxDrills, "max-drills", 25, "with --find-allow-list, the most drills the search runs")
 	f.StringVar(&registryOverride, "registry-override", "", "drill with no registry mirrors: serve the bundle only under a site registry's name and point the chart values that set the image registry (comma-separated, or auto) at it")
 	return cmd
 }

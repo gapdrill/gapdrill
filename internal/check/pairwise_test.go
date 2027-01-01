@@ -264,7 +264,8 @@ func TestIsolate(t *testing.T) {
 		items[i] = i
 	}
 	// Each culprit with the tests QuickXplain takes to find it among 40:
-	// O(k·log(n/k)), where ddmin takes 61 for {3, 31} and 105 for {2, 5, 39}.
+	// O(k·log(n/k)), where ddmin takes 34 for {3, 31} and 54 for {2, 5, 39},
+	// even when it remembers the sets it has tested.
 	for culprit, most := range map[string]int{"7": 7, "3 31": 15, "2 5 39": 20, "0 1 2 3": 10} {
 		culprit := ints(culprit)
 		calls := 0

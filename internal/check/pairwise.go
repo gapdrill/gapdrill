@@ -5,12 +5,13 @@ package check
 
 import (
 	"math/rand/v2"
-	"slices"
 	"sort"
 	"strconv"
 	"strings"
 
 	"sigs.k8s.io/yaml"
+
+	"github.com/gapdrill/gapdrill/internal/isolate"
 )
 
 // Pairwise returns rows of n boolean switches such that every pair of
@@ -194,32 +195,12 @@ func Cover(n int, done [][]bool, forbidden [][]Value) [][]bool {
 }
 
 // Isolate narrows items, for which fails is true, to a minimal subset for
-// which it's still true: without any one of its items, fails is false. It's
-// QuickXplain (Junker, "QuickXplain: Preferred Explanations and Relaxations
-// for Over-Constrained Problems", AAAI 2004), which finds a conflict of k
-// items among n in O(k·log(n/k)) tests; ddmin (Zeller and Hildebrandt, IEEE
-// TSE 28(2), 2002) can take quadratically many. It assumes fails stays true
-// as items are added and is false for no items. Items keep their order.
+// which it's still true: without any one of its items, fails is false. It
+// assumes fails stays true as items are added and is false for no items.
+// Items keep their order. See isolate.Minimal.
 func Isolate[T any](items []T, fails func([]T) bool) []T {
-	// qx returns the items of candidates that, with background, fail; added
-	// says whether background grew since it last failed to fail.
-	var qx func(background []T, added bool, candidates []T) []T
-	qx = func(background []T, added bool, candidates []T) []T {
-		if added && fails(background) {
-			return nil
-		}
-		if len(candidates) == 1 {
-			return slices.Clone(candidates)
-		}
-		c1, c2 := candidates[:len(candidates)/2], candidates[len(candidates)/2:]
-		d2 := qx(slices.Concat(background, c1), true, c2)
-		d1 := qx(slices.Concat(background, d2), len(d2) > 0, c1)
-		return slices.Concat(d1, d2)
-	}
-	if len(items) == 0 {
-		return nil
-	}
-	return qx(nil, false, items)
+	out, _ := isolate.Minimal(items, func(s []T) (bool, error) { return fails(s), nil })
+	return out
 }
 
 // Switch is a chart feature switch and its default value.

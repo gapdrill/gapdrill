@@ -31,7 +31,7 @@ changes the drill or report formats or how isolation works.
 | 14 | [Registry override drills](#14-registry-override-drills) | Prove | M | Check ships in v0.5, drill in v0.7 |
 | 15 | [Signature policies offline](#15-signature-policies-offline) | Prove | L | Proposed |
 | 16 | [Offline-only failures: a control run](#16-offline-only-failures-a-control-run) | Explain and fix | M | Ships in v0.5 |
-| 17 | [The smallest allow-list](#17-the-smallest-allow-list) | Prove | M–L | Proposed |
+| 17 | [The smallest allow-list](#17-the-smallest-allow-list) | Prove | M–L | Ships in v0.9 |
 | 18 | [Every configuration a customer can choose](#18-every-configuration-a-customer-can-choose) | Prove | M | Ships in v0.5 |
 | 19 | [Offline lifetime](#19-offline-lifetime) | Prove | M | Ships in v0.4 |
 | 20 | [Releases a chart deploys](#20-releases-a-chart-deploys) | Prove | M | Check ships in v0.6 |
@@ -365,6 +365,14 @@ Write the result as a NetworkPolicy and a firewall list.
 
 **Effort.** M to L. Each step of the search is a drill, so the lineage has to
 keep the search short.
+
+**Status.** `gapdrill run --find-allow-list` ships in v0.9. It grows the list
+from the drills themselves rather than a learn run, since hosts such as a
+mirror's CDN appear only once another host is allowed. It leaves out the
+hosts nothing looked up in the drill that passed, then shrinks the rest
+with QuickXplain, which needs fewer drills than ddmin. It writes a firewall
+list of names, not a NetworkPolicy, since a NetworkPolicy takes only
+addresses ([design](design/0017-minimal-allow-list.md)).
 
 ## 18. Every configuration a customer can choose
 

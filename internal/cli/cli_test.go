@@ -79,6 +79,14 @@ func TestRunRejectsInconsistentFlags(t *testing.T) {
 		{[]string{"run", "--allow-host", "pypi.org,,files.pythonhosted.org"}, "--allow-host: empty allow-list entry"},
 		{[]string{"run", "--allow-host", "pypi.org:https"}, "the port must be a number"},
 		{[]string{"verify-report", "r.json", "--allow-host", "localhost"}, "needs a domain"},
+		{[]string{"run", "--allow-host", "@missing.txt"}, "--allow-host: open missing.txt"},
+		{[]string{"run", "--find-allow-list", "--control"}, "--find-allow-list and --control can't be combined"},
+		{[]string{"run", "--find-allow-list", "--learn"}, "--find-allow-list and --learn can't be combined"},
+		{[]string{"run", "--find-allow-list", "--keep"}, "--find-allow-list and --keep can't be combined"},
+		{[]string{"run", "--find-allow-list", "--max-drills", "0"}, "--max-drills must be at least 1"},
+		{[]string{"run", "--max-drills", "5"}, "--max-drills needs --find-allow-list"},
+		// The search's first drill can't be loaded.
+		{[]string{"run", "--find-allow-list", "-f", "missing.yaml"}, "gapdrill: drill 1 couldn't run: "},
 	} {
 		code, _, stderr := execute(t, tt.args...)
 		if code != runner.ExitUsage || !strings.Contains(stderr, tt.want) {

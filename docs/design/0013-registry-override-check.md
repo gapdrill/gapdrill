@@ -74,6 +74,33 @@ moved with values at all. Naming values, such as
 `--registry-override global.imageRegistry`, answers whether that one value
 is enough.
 
+### Values joined to a registry value
+
+Many charts build an image's reference from two values: Bitnami's
+`common.images.image` prints `registry/repository:tag`, and Longhorn,
+Kyverno and kube-prometheus-stack do the same. With both values moved, the
+image names the registry twice, as
+`registry.gapdrill.invalid/registry.gapdrill.invalid/bitnami/nginx`, which no
+registry serves. The check flags such images, since a site that copied the
+values would fail to pull them.
+
+With `auto`, the check then finds the values behind them. Such an image ends
+with a value's moved reference after a registry, so that value is joined to
+a registry value. The check leaves the joined values out and renders every
+configuration again. An image that still names the registry twice, for
+example because a chart joins two registry values, is reported, and the
+check exits 1.
+
+Some images render in no configuration, such as Bitnami nginx's git-clone
+image, which needs a repository URL. A value for such an image can't show
+whether it's joined. If it's placed like a joined one, it's left out too:
+the same name, next to a registry value of the same name, as
+`metrics.image.repository` beside `metrics.image.registry` is placed like
+`image.repository` beside `image.registry`. An alike value stays if a
+rendered image carries its path, because then an image was built from it.
+Leaving out a value only restores the chart's default, so this needs no
+further render. The check prints the values it left out.
+
 With `--configurations pairwise`, the override applies to every
 configuration too: an optional exporter can ignore the override while every
 default image honours it.
@@ -87,19 +114,26 @@ the charts don't render with the override.
 Charts as published, on a laptop, with Helm 3.14. "Passed" counts the passed
 images that no container runs.
 
-| Chart | Images run | Passed | Values `auto` sets | `auto` | With `pairwise` (configurations) | Images not moved |
-|---|---|---|---|---|---|---|
-| longhorn 1.13.1 | 3 | 10 | 30 | 0.2 s | 0.8 s (12) | 0 |
-| cert-manager v1.22.0 | 4 | 1 | 2 | 0.1 s | 1.0 s (18) | 0 |
-| kube-prometheus-stack 96.14.1 | 7 | 1 | 45 | 0.4 s | 13.6 s (112) | 0 |
-| argo-cd 10.21.2 | 3 | 0 | 11 | 0.5 s | 13.4 s (96) | 0 |
-| kyverno 3.10.0 | 7 | 0 | 39 | 1.1 s | 17.1 s (60) | 0 |
+| Chart | Images run | Passed | Values `auto` finds | Left out, joined | `auto` | With `pairwise` (configurations) | Images not moved |
+|---|---|---|---|---|---|---|---|
+| longhorn 1.13.1 | 3 | 10 | 30 | 13 | 1.2 s | 1.3 s (12) | 0 |
+| cert-manager v1.22.0 | 4 | 1 | 2 | 0 | 0.1 s | 1.0 s (18) | 0 |
+| kube-prometheus-stack 96.14.1 | 7 | 1 | 45 | 22 | 0.6 s | 20.6 s (112) | 0 |
+| argo-cd 10.21.2 | 3 | 0 | 11 | 0 | 0.7 s | 15.7 s (96) | 0 |
+| kyverno 3.10.0 | 7 | 0 | 39 | 14 | 2.0 s | 29.9 s (60) | 0 |
 
 cert-manager passes its ACME solver image in `--acme-http01-solver-image`;
-kube-prometheus-stack passes Thanos as described above. Every chart in the
-field tests also moves every image with `auto`: these widely used charts
-support registry overrides well. The check's value is in proving it for a
-release, and in catching the chart that doesn't.
+kube-prometheus-stack passes Thanos as described above.
+
+Up to v0.6.0, `auto` set every value it found, and the check tested only
+each image's registry. Every image of Longhorn, kube-prometheus-stack and
+Kyverno then named the registry twice: 13, 12 and 10 images with pairwise.
+The check said they all moved, and this table said 0 images weren't moved.
+Since v0.6.1, `auto` leaves out the joined values and every image moves.
+cert-manager and Argo CD name each image's full repository and have no
+joined values. Rendering again costs a second override pass on charts that
+have joined values: with pairwise, kube-prometheus-stack takes 21 s instead
+of 14 s, and Kyverno 30 s instead of 20 s, on the same laptop.
 
 ## Alternatives considered
 
@@ -109,6 +143,13 @@ release, and in catching the chart that doesn't.
 - **`auto` sets registry values only.** It reports every image of Argo CD,
   Flux or CloudNativePG as unmovable, though a site moves them with their
   repository values.
+- **Leave out a repository value when its map has a registry value.** This
+  rule needs no render, and it's right for Bitnami's charts. But a chart can
+  have a registry value its templates don't use, and the rule would then
+  leave that image's only working value out. Rendering shows which values a
+  chart joins, so the check renders; only values whose images no
+  configuration renders are inferred, and then only from values rendering
+  proved joined.
 - **Only a drill.** A drill with no containerd mirrors, where only the site
   registry's name resolves ([idea 14](../ideas.md#14-registry-override-drills)),
   also catches images operators choose without a variable. It takes minutes
@@ -123,6 +164,9 @@ release, and in catching the chart that doesn't.
   in ConfigMaps, or in an operator's built-in defaults. A drill sees those.
 - Values inside lists, and keys `--set` can't address plainly.
 - A chart that uses the same subchart under two aliases gets the first alias.
-- The check proves that every reference names the site's registry, not that
-  the site's registry uses the same paths; a site that flattens
+- The check proves that every reference names the site's registry once, not
+  that the site's registry uses the same paths; a site that flattens
   `library/busybox` to `busybox` needs its values to match.
+- An alike value is inferred from its name and place, so it's left out
+  without a render of its image. If a chart uses such a value but never
+  renders its image, the printed values can miss it.

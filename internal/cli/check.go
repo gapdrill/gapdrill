@@ -147,7 +147,7 @@ rendered; 3 invalid input.`,
 			a := res.Annotation
 			passedMissing := slices.ContainsFunc(res.Passed, func(p check.Passed) bool { return !p.InBundle })
 			if len(res.Missing) > 0 || (declared && (!a.Annotated || len(a.Undeclared) > 0 || len(a.Problems) > 0)) ||
-				(requirePassed && passedMissing) || (res.Override != nil && len(res.Override.NotMoved) > 0) {
+				(requirePassed && passedMissing) || (res.Override != nil && len(res.Override.NotMoved)+len(res.Override.Doubled) > 0) {
 				return exitError{runner.ExitFailed}
 			}
 			return nil

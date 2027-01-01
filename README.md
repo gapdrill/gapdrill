@@ -125,9 +125,11 @@ Sites that can't configure containerd mirrors install with a registry
 override, such as `global.imageRegistry` or Longhorn's
 `privateRegistry.registryUrl`. `--registry-override` renders the chart with
 those values pointed at a site registry and names every image, run or
-passed, that still points elsewhere. `auto` sets every registry, repository
-and image value the chart and its subcharts have, so an image it doesn't move
-can't be moved with values at all:
+passed, that still points elsewhere, or that names the registry twice.
+`auto` sets every registry, repository and image value the chart and its
+subcharts have, so an image it doesn't move can't be moved with values at
+all. It leaves out the repository values a chart joins to a registry value,
+as Bitnami's charts do: setting both would name the registry twice.
 
 ```sh
 gapdrill check --chart ./charts/my-chart --images images.txt --registry-override auto

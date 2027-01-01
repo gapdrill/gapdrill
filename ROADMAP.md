@@ -94,36 +94,40 @@ that aren't scheduled yet are in [docs/ideas.md](docs/ideas.md).
   images containers pass to operators in variables and flags
   ([design](docs/design/0013-registry-override-check.md)).
 
-## v0.6: the platforms sites install with
+## v0.6: umbrella and GitOps charts
 
 Many disconnected sites don't install charts one at a time. They deploy an
-umbrella chart such as Big Bang, whose GitOps objects install the rest, or a
-Zarf package.
+umbrella chart such as Big Bang, whose GitOps objects install the rest.
 
-- **Umbrella and GitOps charts.** `gapdrill check --follow-releases` renders
-  the charts that a chart's Flux HelmReleases and Argo CD Applications deploy,
-  with the values it gives them, and checks their images too: for Big Bang
-  4.4.0, 20 releases and 37 images where `helm template` shows none
-  ([design](docs/design/0014-follow-releases.md)).
-- Zarf package deploys, drilled: `zarf package deploy` itself as the
-  operation, with Zarf's own registry, offline.
+- **The releases a chart deploys.** `gapdrill check --follow-releases`
+  renders the charts that a chart's Flux HelmReleases and Argo CD
+  Applications deploy, with the values it gives them, and checks their images
+  too: for Big Bang 4.4.0, 20 releases and 37 images where `helm template`
+  shows none. With `--configurations pairwise`, it covers every pair of the
+  umbrella's package switches and names the setting that brings in each
+  package's images ([design](docs/design/0014-follow-releases.md)).
 
-## v0.7: the networks sites really have
+## v0.7: the install paths sites use
 
-Few disconnected sites have no network at all. Most allow a few hosts, a
-proxy, or only their own registry.
+- Zarf package deploys, drilled: `zarf init` and `zarf package deploy`
+  themselves as the operations, with Zarf's own registry, offline.
+- Registry override drills: no containerd mirrors, and only the site
+  registry's name resolves
+  ([idea 14](docs/ideas.md#14-registry-override-drills)).
+
+## v0.8: the networks sites really have
+
+Few disconnected sites have no network at all. Most allow a few hosts or a
+proxy.
 
 - Restricted networks: proxies and allow-lists
   ([idea 6](docs/ideas.md#6-restricted-networks-proxies-and-allow-lists)).
 - The smallest allow-list a release needs, found by delta debugging over the
   hosts a learn run saw and written as a NetworkPolicy and a firewall list
   ([idea 17](docs/ideas.md#17-the-smallest-allow-list)).
-- Registry override drills: no containerd mirrors, and only the site
-  registry's name resolves
-  ([idea 14](docs/ideas.md#14-registry-override-drills)).
 - Blocked connections attributed to the pods that made them.
 
-## v0.8: more places to run
+## v0.9: more places to run
 
 - Podman, and k3s through k3d, next to kind.
 - Multi-architecture runs.

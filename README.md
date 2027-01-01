@@ -199,6 +199,20 @@ its cause. The exit code stays the offline drill's.
 gapdrill run --control
 ```
 
+Is the site allowed a few hosts, rather than none? From v0.8.0,
+`--allow-host` drills on a network like the site's. Each allowed name
+resolves once, to the addresses it has as the drill begins, and only those
+addresses, on the port if you give one, are reachable. Every other name still
+gets NXDOMAIN and every other address is still rejected. The report lists the
+workloads that looked up each allowed name and the allowed names nothing
+used, and `gapdrill verify-report --allow-host` fails a report whose drill
+allowed more than the site does.
+[Design](docs/design/0016-allow-list-drills.md)
+
+```sh
+gapdrill run --allow-host pypi.org:443,files.pythonhosted.org:443,10.20.0.0/16
+```
+
 To exercise more than that, write the drill to a file and add the operations
 your users depend on:
 

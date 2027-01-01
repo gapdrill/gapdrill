@@ -23,6 +23,7 @@ func newVerifyReport(stdout io.Writer) *cobra.Command {
 	var archiveDigest string
 	var declaredImages bool
 	var minLifetime time.Duration
+	var allowHosts []string
 	cmd := &cobra.Command{
 		Use:   "verify-report REPORT",
 		Short: "Check whether a saved report meets an offline release gate",
@@ -35,6 +36,10 @@ must list every image the release used. With --min-offline-lifetime, no
 certificate the release created may expire sooner without a way to renew it
 offline.
 
+A report from an allow-list drill (gapdrill run --allow-host) passes only if
+--allow-host lists every entry the drill let through: the gate then states
+what the site allows.
+
 Exit codes: 0 the gate passed, 1 a release requirement failed, 2 the report
 cannot establish a strict offline run, 3 invalid report or command input.`,
 		Example: "  gapdrill verify-report report.json --require-operation install --require-operation chart-tests",
@@ -44,6 +49,10 @@ cannot establish a strict offline run, 3 invalid report or command input.`,
 				if strings.TrimSpace(name) == "" {
 					return errors.New("--require-operation needs a nonempty operation name")
 				}
+			}
+			permitted, err := allowList(allowHosts)
+			if err != nil {
+				return err
 			}
 			r, err := readReport(args[0])
 			if err != nil {
@@ -67,6 +76,7 @@ cannot establish a strict offline run, 3 invalid report or command input.`,
 				fmt.Fprintf(stdout, "Offline evidence is incomplete: %v\n", err)
 				return exitError{runner.ExitError}
 			}
+			failures = append(failures, r.CheckAllowedHosts(permitted)...)
 			if declaredImages {
 				failures = append(failures, r.CheckDeclaredImages()...)
 			}
@@ -93,6 +103,7 @@ cannot establish a strict offline run, 3 invalid report or command input.`,
 		minLifetime = d
 		return nil
 	})
+	cmd.Flags().StringArrayVar(&allowHosts, "allow-host", nil, "an allow-list entry the site lets through, as gapdrill run --allow-host takes it (repeatable, or comma-separated); a report whose drill let through an entry not listed fails")
 	cmd.Flags().BoolVar(&declaredImages, "require-declared-images", false, "also require the chart's helm.sh/images annotation (HIP-0015) to list every image the release used")
 	registerArchiveDigest(cmd, &archiveDigest)
 	return cmd

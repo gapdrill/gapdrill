@@ -31,6 +31,9 @@ type Network struct {
 	// alone. Learn mode uses it so that containerd can pull images the
 	// bundle lacks from their registries.
 	NodesOnline bool
+	// Allowed is what a site's allow-list lets through, from the nodes and
+	// the pods alike.
+	Allowed []Destination
 }
 
 // Family is an IP family's iptables binary and its specifics.
@@ -59,8 +62,9 @@ type Command []string
 func (c Command) String() string { return strings.Join(c, " ") }
 
 // Rules returns the commands that leave family f able to reach only loopback,
-// the drill's Docker network and the cluster's pod and service networks. Run
-// them in order on each node.
+// the drill's Docker network, the cluster's pod and service networks, and
+// the allowed destinations. Run them in order on each node. The gateways are
+// rejected first, so no allowed range can include the host.
 //
 // Allowed traffic jumps back with RETURN rather than ACCEPT, so the kube-proxy
 // and CNI rules further down OUTPUT and FORWARD still apply.
@@ -80,6 +84,18 @@ func Rules(f Family, n Network) []Command {
 	add("-A", Chain, "-d", f.loopback, "-j", "RETURN")
 	for _, p := range n.allowed(f) {
 		add("-A", Chain, "-d", p.String(), "-j", "RETURN")
+	}
+	for _, d := range n.Allowed {
+		if !f.matches(d.Prefix.Addr()) {
+			continue
+		}
+		if d.Port == 0 {
+			add("-A", Chain, "-d", d.Prefix.String(), "-j", "RETURN")
+			continue
+		}
+		for _, proto := range []string{"tcp", "udp"} {
+			add("-A", Chain, "-d", d.Prefix.String(), "-p", proto, "--dport", strconv.Itoa(int(d.Port)), "-j", "RETURN")
+		}
 	}
 	add("-A", Chain, "-p", "tcp", "-j", "REJECT", "--reject-with", "tcp-reset")
 	add("-A", Chain, "-j", "REJECT", "--reject-with", f.rejectWith)

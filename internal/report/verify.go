@@ -67,3 +67,21 @@ func (r *Report) VerifyOffline(required []string, archiveDigest string) ([]strin
 	}
 	return failures, nil
 }
+
+// CheckAllowedHosts returns a failure for each allow-list entry the drill
+// let through that permitted doesn't list, so a report from an allow-list
+// drill can't pass a gate for a site that allows less. Entries match in the
+// form AllowedHost.Entry returns.
+func (r *Report) CheckAllowedHosts(permitted []string) []string {
+	ok := make(map[string]bool, len(permitted))
+	for _, p := range permitted {
+		ok[p] = true
+	}
+	var failures []string
+	for _, h := range r.Isolation.AllowedHosts {
+		if !ok[h.Entry()] {
+			failures = append(failures, fmt.Sprintf("The drill let %s through, and --allow-host doesn't list it. A site that blocks it may fail where the drill passed.", h.Entry()))
+		}
+	}
+	return failures
+}

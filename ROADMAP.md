@@ -123,8 +123,13 @@ umbrella chart such as Big Bang, whose GitOps objects install the rest.
 Few disconnected sites have no network at all. Most allow a few hosts or a
 proxy.
 
-- Restricted networks: proxies and allow-lists
-  ([idea 6](docs/ideas.md#6-restricted-networks-proxies-and-allow-lists)).
+- **Allow-list drills** (done). `gapdrill run --allow-host` lets the cluster
+  reach the hosts, addresses and ranges a site allows, with each name pinned
+  to the addresses it had as the drill began, and reports who used each
+  ([idea 6](docs/ideas.md#6-restricted-networks-proxies-and-allow-lists),
+  [design](docs/design/0016-allow-list-drills.md)).
+- Proxy drills: only an HTTP proxy is reachable, and the report names the
+  workloads that bypassed it (the rest of idea 6).
 - The smallest allow-list a release needs, found by delta debugging over the
   hosts a learn run saw and written as a NetworkPolicy and a firewall list
   ([idea 17](docs/ideas.md#17-the-smallest-allow-list)).

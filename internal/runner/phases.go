@@ -214,6 +214,7 @@ func (r *run) isolate(ctx context.Context) error {
 		PodCIDR:     netip.MustParsePrefix(cluster.PodCIDR),
 		ServiceCIDR: netip.MustParsePrefix(cluster.ServiceCIDR),
 		NodesOnline: r.o.Learn,
+		Allowed:     r.allowed,
 	}
 	for _, s := range subnets {
 		network.NodeSubnets = append(network.NodeSubnets, s.Prefix)
@@ -242,13 +243,21 @@ func (r *run) isolate(ctx context.Context) error {
 			return fmt.Errorf("isolation failed: %w", err)
 		}
 	}
-	r.p.detail("egress rules installed on %d node%s", len(nodes), plural(len(nodes)))
+	if n := len(r.iso.AllowedHosts); n > 0 {
+		r.p.detail("egress rules installed on %d node%s; they let %d allow-list entr%s through", len(nodes), plural(len(nodes)), n, entries(n))
+	} else {
+		r.p.detail("egress rules installed on %d node%s", len(nodes), plural(len(nodes)))
+	}
 
 	if err := r.offlineDNS(ctx); err != nil {
 		return err
 	}
 	r.isolatedAt = time.Now()
-	r.p.detail("CoreDNS answers NXDOMAIN for names outside the cluster")
+	if n := len(r.pins); n > 0 {
+		r.p.detail("CoreDNS answers NXDOMAIN for names outside the cluster, except %d allowed name%s, pinned to the addresses %s had as the drill began", n, plural(n), pronounFor(n))
+	} else {
+		r.p.detail("CoreDNS answers NXDOMAIN for names outside the cluster")
+	}
 	return nil
 }
 
@@ -263,7 +272,7 @@ func (r *run) offlineDNS(ctx context.Context) error {
 	if cm.Data == nil {
 		cm.Data = map[string]string{}
 	}
-	cm.Data["Corefile"] = dnsmon.Corefile()
+	cm.Data["Corefile"] = dnsmon.Corefile(r.pins...)
 	if _, err := cms.Update(ctx, cm, metav1.UpdateOptions{}); err != nil {
 		return fmt.Errorf("update the CoreDNS configuration: %w", err)
 	}
@@ -618,4 +627,20 @@ func podReady(p *corev1.Pod) bool {
 		}
 	}
 	return false
+}
+
+// entries returns the ending of "entr…" for n.
+func entries(n int) string {
+	if n == 1 {
+		return "y"
+	}
+	return "ies"
+}
+
+// pronounFor returns "it" or "they" for n things.
+func pronounFor(n int) string {
+	if n == 1 {
+		return "it"
+	}
+	return "they"
 }

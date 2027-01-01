@@ -7,6 +7,9 @@ package report
 
 import (
 	"encoding/json"
+	"net/netip"
+	"strconv"
+	"strings"
 	"time"
 
 	"github.com/gapdrill/gapdrill/internal/evidence"
@@ -117,6 +120,49 @@ type Isolation struct {
 	Online bool `json:"online,omitempty"`
 	// RegistryOverride is set for a registry override drill.
 	RegistryOverride *RegistryOverride `json:"registryOverride,omitempty"`
+	// AllowedHosts is the allow-list of an allow-list drill: what the
+	// cluster could still reach, the way a site's firewall lets a few hosts
+	// through.
+	AllowedHosts []AllowedHost `json:"allowedHosts,omitempty"`
+}
+
+// AllowedHost is one entry of an allow-list drill's allow-list.
+type AllowedHost struct {
+	// Host is a host name, an address or an address range.
+	Host string `json:"host"`
+	// Port limits the entry to one TCP and UDP port. Zero allows every port.
+	Port int `json:"port,omitempty"`
+	// Addresses are what the egress rules let through. For a name, they're
+	// the addresses it resolved to as the drill began, and CoreDNS answered
+	// the name with exactly these.
+	Addresses []string `json:"addresses"`
+	// LookedUpBy lists the workloads that looked the name up during the
+	// drill. Address entries need no lookup, so it stays empty for them.
+	LookedUpBy []AllowedLookup `json:"lookedUpBy,omitempty"`
+}
+
+// AllowedLookup counts one workload's lookups of an allowed name.
+type AllowedLookup struct {
+	Workload string `json:"workload"`
+	Count    int    `json:"count"`
+}
+
+// Entry returns the allow-list entry as gapdrill run --allow-host reads it.
+func (a AllowedHost) Entry() string {
+	if a.Port == 0 {
+		return a.Host
+	}
+	if strings.Contains(a.Host, ":") {
+		return "[" + a.Host + "]:" + strconv.Itoa(a.Port)
+	}
+	return a.Host + ":" + strconv.Itoa(a.Port)
+}
+
+// IsName reports whether the entry is a host name rather than addresses.
+func (a AllowedHost) IsName() bool {
+	_, addrErr := netip.ParseAddr(a.Host)
+	_, prefixErr := netip.ParsePrefix(a.Host)
+	return addrErr != nil && prefixErr != nil
 }
 
 // RegistryOverride describes a registry override drill: the nodes had no

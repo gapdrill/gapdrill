@@ -5,6 +5,7 @@ package report
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 )
@@ -92,6 +93,9 @@ func (r *Report) Markdown() string {
 	if r.OfflineLifetime != nil {
 		r.OfflineLifetime.markdown(&b)
 	}
+	if len(r.Isolation.AllowedHosts) > 0 && !r.Isolation.Online {
+		writeAllowedHosts(&b, r.Isolation.AllowedHosts)
+	}
 
 	if r.Isolation.Online {
 		p("## Online control run\n\n")
@@ -100,14 +104,21 @@ func (r *Report) Markdown() string {
 		return b.String()
 	}
 	p("## How the cluster was isolated\n\n")
+	reach, names := "the cluster and the bundle registry", "- Names outside the cluster got NXDOMAIN from CoreDNS.\n"
+	if len(r.Isolation.AllowedHosts) > 0 {
+		reach = "the cluster, the bundle registry and the allowed hosts"
+	}
+	if slices.ContainsFunc(r.Isolation.AllowedHosts, AllowedHost.IsName) {
+		names = "- Names outside the cluster got NXDOMAIN from CoreDNS, except the allowed names, which resolved to the addresses they had when the drill began.\n"
+	}
 	if r.Isolation.Learn {
-		p("- Learn run: pods could reach only the cluster and the bundle registry (iptables and ip6tables rules inside each node), but the nodes stayed online.\n")
-		p("- Names outside the cluster got NXDOMAIN from CoreDNS.\n")
+		p("- Learn run: pods could reach only %s (iptables and ip6tables rules inside each node), but the nodes stayed online.\n", reach)
+		p("%s", names)
 		p("- Every pull asked the bundle registry first; images the bundle lacked came from their own registries.\n")
 		p("- The node probe doesn't apply to a learn run: the nodes are online by design.\n")
 	} else {
-		p("- Nodes and pods could reach only the cluster and the bundle registry (iptables and ip6tables rules inside each node).\n")
-		p("- Names outside the cluster got NXDOMAIN from CoreDNS.\n")
+		p("- Nodes and pods could reach only %s (iptables and ip6tables rules inside each node).\n", reach)
+		p("%s", names)
 		if o := r.Isolation.RegistryOverride; o != nil {
 			p("- Registry override: no registry mirrors. The bundle's images were served only as `%s/…`, and pulls by any other registry's name failed.\n", o.Registry)
 			if len(o.Set) > 0 {
@@ -178,6 +189,10 @@ func (r *Report) Outcome() (label, detail string) {
 	if o := r.Isolation.RegistryOverride; o != nil {
 		label = "Registry override · " + label
 		detail += " Images were served only as " + o.Registry + "/…."
+	}
+	if a := len(r.Isolation.AllowedHosts); a > 0 && !r.Isolation.Online {
+		label = "Allow-list · " + label
+		detail += fmt.Sprintf(" %d allow-list entr%s let through.", a, pluralEntries(a))
 	}
 	if skipped := len(r.Operations) - n; skipped > 0 {
 		detail += fmt.Sprintf(" %d skipped.", skipped)
@@ -266,4 +281,58 @@ func pluralWas(n int64) string {
 		return " was"
 	}
 	return "s were"
+}
+
+func pluralEntries(n int) string {
+	if n == 1 {
+		return "y was"
+	}
+	return "ies were"
+}
+
+// writeAllowedHosts lists an allow-list drill's allow-list with the
+// workloads that used each name.
+func writeAllowedHosts(b *strings.Builder, hosts []AllowedHost) {
+	p := func(format string, args ...any) { fmt.Fprintf(b, format, args...) }
+	p("## Allowed hosts\n\n")
+	p("The drill let these through, the way a site's allow-list does. Every other outside name got NXDOMAIN, and every other address was rejected.\n\n")
+	p("| Allowed | Addresses | Looked up by |\n|---|---|---|\n")
+	var unused []string
+	for _, h := range hosts {
+		var by string
+		switch {
+		case !h.IsName():
+			by = "– (addresses need no lookup)"
+		case len(h.LookedUpBy) == 0:
+			by = "nothing, during the drill"
+			unused = append(unused, "`"+h.Entry()+"`")
+		default:
+			parts := make([]string, len(h.LookedUpBy))
+			for i, l := range h.LookedUpBy {
+				parts[i] = fmt.Sprintf("%s (%d)", l.Workload, l.Count)
+			}
+			by = strings.Join(parts, ", ")
+		}
+		p("| `%s` | %s | %s |\n", h.Entry(), cell(strings.Join(h.Addresses, ", ")), cell(by))
+	}
+	p("\n")
+	if len(unused) > 0 {
+		p("Nothing looked up %s during the drill. Operations this drill didn't run may need %s; if nothing does, the allow-list can do without %s.\n\n",
+			joinAnd(unused), pronoun(len(unused), "it", "them"), pronoun(len(unused), "it", "them"))
+	}
+}
+
+func pronoun(n int, one, many string) string {
+	if n == 1 {
+		return one
+	}
+	return many
+}
+
+// joinAnd joins items as "a", "a and b" or "a, b and c".
+func joinAnd(items []string) string {
+	if len(items) < 2 {
+		return strings.Join(items, "")
+	}
+	return strings.Join(items[:len(items)-1], ", ") + " and " + items[len(items)-1]
 }

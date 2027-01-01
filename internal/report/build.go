@@ -69,6 +69,7 @@ func Build(in Input) *Report {
 		Isolation:       in.Isolation,
 		Operations:      []Operation{},
 	}
+	r.Isolation.AllowedHosts = allowedLookups(in)
 
 	for _, run := range in.Operations {
 		op := Operation{
@@ -319,6 +320,7 @@ func findings(in Input) []Finding {
 	}
 	var order []string
 	clients := map[string]*client{}
+	allowed := allowedNames(in.Isolation.AllowedHosts)
 	for _, e := range in.Evidence {
 		if e.Kind != evidence.DNSQuery || e.QName == "" {
 			continue
@@ -346,6 +348,9 @@ func findings(in Input) []Finding {
 			subject = "A pod at " + strings.SplitN(key, "/", 2)[0]
 		}
 		for _, name := range dnsmon.DropSearchExpansions(c.names, in.SearchDomains) {
+			if allowed[strings.ToLower(name)] {
+				continue // allowedLookups records it
+			}
 			acc.addCount("dns/"+key+"/"+name, c.count[name], Finding{
 				Kind: NetworkLookup, Host: name, Pod: c.pod, FirstSeen: c.first[name],
 				Message: fmt.Sprintf("%s looked up %s, which doesn't resolve offline.", subject, name),
@@ -427,4 +432,61 @@ func notInBundle(inBundle bool) string {
 		return ""
 	}
 	return " It isn't in the bundle either."
+}
+
+// allowedNames returns the host names on an allow-list drill's allow-list.
+func allowedNames(hosts []AllowedHost) map[string]bool {
+	names := map[string]bool{}
+	for _, h := range hosts {
+		if h.IsName() {
+			names[h.Host] = true
+		}
+	}
+	return names
+}
+
+// allowedLookups returns the allow-list with the workloads that looked up
+// each name, and how often. Those lookups aren't findings: the site lets
+// them through.
+func allowedLookups(in Input) []AllowedHost {
+	hosts := in.Isolation.AllowedHosts
+	names := allowedNames(hosts)
+	counts := map[string]map[string]int{}
+	for _, e := range in.Evidence {
+		name := strings.ToLower(e.QName)
+		if e.Kind != evidence.DNSQuery || !names[name] {
+			continue
+		}
+		w := workloadOf(e.Pod)
+		if w == "" {
+			w = "a pod at " + e.Client.String()
+		}
+		if counts[name] == nil {
+			counts[name] = map[string]int{}
+		}
+		counts[name][w]++
+	}
+	var out []AllowedHost
+	for _, h := range hosts {
+		h.LookedUpBy = nil
+		for w, n := range counts[h.Host] {
+			h.LookedUpBy = append(h.LookedUpBy, AllowedLookup{Workload: w, Count: n})
+		}
+		sort.Slice(h.LookedUpBy, func(a, b int) bool { return h.LookedUpBy[a].Workload < h.LookedUpBy[b].Workload })
+		out = append(out, h)
+	}
+	return out
+}
+
+// workloadOf names the workload a pod belongs to: its owner, or the pod
+// itself. It returns "" when the pod is unknown.
+func workloadOf(p *evidence.Pod) string {
+	switch {
+	case p == nil:
+		return ""
+	case p.Owner != "":
+		return p.Owner
+	default:
+		return "pod " + p.Namespace + "/" + p.Name
+	}
 }

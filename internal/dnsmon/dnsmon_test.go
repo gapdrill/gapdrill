@@ -4,6 +4,7 @@
 package dnsmon
 
 import (
+	"net/netip"
 	"strings"
 	"testing"
 	"time"
@@ -27,6 +28,57 @@ func TestCorefileSeparatesClusterZone(t *testing.T) {
 		if !strings.Contains(c[catchAll:], want) {
 			t.Errorf("catch-all block is missing %q", want)
 		}
+	}
+}
+
+// A pinned name answers A and AAAA with exactly its addresses, other types
+// with an empty answer, and names below it with NXDOMAIN, ahead of the
+// catch-all. This is the configuration checked against CoreDNS 1.13.1.
+func TestCorefilePinsAllowedNames(t *testing.T) {
+	c := Corefile(
+		Pin{Name: "pypi.org", Addrs: []netip.Addr{netip.MustParseAddr("151.101.0.223"), netip.MustParseAddr("2a04:4e42::223"), netip.MustParseAddr("::ffff:151.101.64.223")}},
+		Pin{Name: "my-repo.example", Addrs: []netip.Addr{netip.MustParseAddr("192.0.2.10")}},
+	)
+	want := `    log . "gapdrill-dns {remote} {type} {name} {rcode}"
+    template IN A {
+        match "^pypi\.org\.$"
+        answer "{{ .Name }} 30 IN A 151.101.0.223"
+        answer "{{ .Name }} 30 IN A 151.101.64.223"
+        fallthrough
+    }
+    template IN AAAA {
+        match "^pypi\.org\.$"
+        answer "{{ .Name }} 30 IN AAAA 2a04:4e42::223"
+        fallthrough
+    }
+    template ANY ANY {
+        match "^pypi\.org\.$"
+        rcode NOERROR
+        fallthrough
+    }
+    template IN A {
+        match "^my-repo\.example\.$"
+        answer "{{ .Name }} 30 IN A 192.0.2.10"
+        fallthrough
+    }
+    template ANY ANY {
+        match "^my-repo\.example\.$"
+        rcode NOERROR
+        fallthrough
+    }
+    template ANY ANY {
+        rcode NXDOMAIN
+    }
+}
+`
+	if !strings.HasSuffix(c, want) {
+		t.Errorf("Corefile ends:\n%s\nwant it to end:\n%s", c[strings.Index(c, "    log ."):], want)
+	}
+	if strings.Count(c, "cluster.local:53") != 1 || strings.Contains(c, "forward") {
+		t.Errorf("pins changed the rest of the configuration:\n%s", c)
+	}
+	if Corefile() != Corefile(nil...) || strings.Contains(Corefile(), "match") {
+		t.Error("without pins, every outside name must get NXDOMAIN")
 	}
 }
 

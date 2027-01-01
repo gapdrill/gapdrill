@@ -13,7 +13,8 @@ import (
 // EgressBOM renders what the release tried to reach during the drill as a
 // CycloneDX 1.6 BOM, so supply-chain tooling can read it: one service per
 // outside host, marked as crossing a trust boundary, with the workloads that
-// looked it up as properties. Endpoints use the "dns:" URI scheme (RFC 4501)
+// looked it up as properties. A host an allow-list drill let through has the
+// property gapdrill:allowed. Endpoints use the "dns:" URI scheme (RFC 4501)
 // because a lookup is what the drill observed. serial is the BOM's
 // "urn:uuid:…" serial number.
 func (r *Report) EgressBOM(serial string) ([]byte, error) {
@@ -26,11 +27,9 @@ func (r *Report) EgressBOM(serial string) ([]byte, error) {
 		if f.Kind != NetworkLookup || f.Host == "" {
 			return
 		}
-		workload := "unknown workload"
-		if f.Pod != nil && f.Pod.Owner != "" {
-			workload = f.Pod.Owner
-		} else if f.Pod != nil {
-			workload = "pod " + f.Pod.Namespace + "/" + f.Pod.Name
+		workload := workloadOf(f.Pod)
+		if workload == "" {
+			workload = "unknown workload"
 		}
 		if hosts[f.Host] == nil {
 			hosts[f.Host] = map[string]int{}
@@ -44,6 +43,18 @@ func (r *Report) EgressBOM(serial string) ([]byte, error) {
 	}
 	for _, f := range r.Unattributed {
 		add(f)
+	}
+	// An allow-list drill let these lookups through, so they're evidence
+	// of what the release reaches, not findings.
+	allowed := map[string]bool{}
+	for _, a := range r.Isolation.AllowedHosts {
+		for _, l := range a.LookedUpBy {
+			if hosts[a.Host] == nil {
+				hosts[a.Host] = map[string]int{}
+			}
+			hosts[a.Host][l.Workload] += l.Count
+			allowed[a.Host] = true
+		}
 	}
 
 	names := make([]string, 0, len(hosts))
@@ -63,6 +74,9 @@ func (r *Report) EgressBOM(serial string) ([]byte, error) {
 			Name:          host,
 			Endpoints:     []string{"dns:" + host},
 			TrustBoundary: true,
+		}
+		if allowed[host] {
+			svc.Properties = append(svc.Properties, cdxProperty{Name: "gapdrill:allowed", Value: "true"})
 		}
 		for _, l := range lookups {
 			svc.Properties = append(svc.Properties,

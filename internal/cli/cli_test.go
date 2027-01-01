@@ -75,6 +75,10 @@ func TestRunRejectsInconsistentFlags(t *testing.T) {
 		{[]string{"run", "--registry-override", "auto", "--learn"}, "--registry-override and --learn can't be combined"},
 		{[]string{"run", "--registry-override", "image.registry=x"}, "--registry-override takes auto"},
 		{[]string{"run", "--registry-override", ""}, "--registry-override takes auto"},
+		{[]string{"run", "--allow-host", "*.pypi.org"}, "--allow-host: allow-list entry \"*.pypi.org\": wildcards"},
+		{[]string{"run", "--allow-host", "pypi.org,,files.pythonhosted.org"}, "--allow-host: empty allow-list entry"},
+		{[]string{"run", "--allow-host", "pypi.org:https"}, "the port must be a number"},
+		{[]string{"verify-report", "r.json", "--allow-host", "localhost"}, "needs a domain"},
 	} {
 		code, _, stderr := execute(t, tt.args...)
 		if code != runner.ExitUsage || !strings.Contains(stderr, tt.want) {

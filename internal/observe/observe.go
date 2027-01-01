@@ -349,15 +349,32 @@ func (o *Observer) checkContainers(ctx context.Context, pod *corev1.Pod, ref evi
 			if !o.firstTime(fmt.Sprintf("exit/%s/%s/%s/%d", pod.UID, cs.Name, term.ContainerID, term.FinishedAt.Unix())) {
 				continue
 			}
-			at := term.FinishedAt.Time
-			if at.IsZero() {
-				at = now
-			}
 			r := ref
-			idx := o.add(evidence.Item{Kind: evidence.ContainerFailed, Time: at, Pod: &r, Container: cs.Name, ExitCode: term.ExitCode, Reason: term.Reason, Message: term.Message})
+			idx := o.add(evidence.Item{Kind: evidence.ContainerFailed, Time: finishedBy(term.FinishedAt.Time, now), Pod: &r, Container: cs.Name, ExitCode: term.ExitCode, Reason: term.Reason, Message: term.Message})
 			o.fetchLogs(ctx, pod.Namespace, pod.Name, cs.Name, i == 1, idx)
 		}
 	}
+}
+
+// finishedBy returns when a container that finished at finished had
+// finished by, given that it was seen at now. The API server keeps finish
+// times to the second, so a container that finished at 12:00:05.8 reads
+// 12:00:05: before an operation that started at 12:00:05.3, which would
+// then be blamed for it. The end of that second, or the moment the
+// container was seen if that's sooner, is no earlier than the real time and
+// at most a second later.
+func finishedBy(finished, now time.Time) time.Time {
+	if finished.IsZero() {
+		return now
+	}
+	if finished.Nanosecond() != 0 {
+		return finished // not truncated
+	}
+	end := finished.Add(time.Second - time.Nanosecond)
+	if now.Before(end) {
+		return now
+	}
+	return end
 }
 
 func (o *Observer) fetchLogs(ctx context.Context, ns, pod, container string, previous bool, idx int) {

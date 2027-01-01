@@ -96,6 +96,44 @@ func TestImagePullFailureIsRecordedOncePerPodAndImage(t *testing.T) {
 	}
 }
 
+// A container that failed within the second its operation started must not
+// read as failing before it: the API server keeps finish times to the
+// second.
+func TestContainerFailureTimeIsNeverBeforeTheFailure(t *testing.T) {
+	second := time.Date(2027, 1, 1, 15, 1, 45, 0, time.UTC)
+	end := second.Add(time.Second - time.Nanosecond)
+	for _, tc := range []struct {
+		name          string
+		finished, now time.Time
+		want          time.Time
+	}{
+		{"seen later: the end of the second", second, second.Add(3 * time.Second), end},
+		{"seen within the second: when it was seen", second, second.Add(800 * time.Millisecond), second.Add(800 * time.Millisecond)},
+		{"a precise time is kept", second.Add(250 * time.Millisecond), second.Add(3 * time.Second), second.Add(250 * time.Millisecond)},
+		{"no finish time: when it was seen", time.Time{}, second, second},
+	} {
+		if got := finishedBy(tc.finished, tc.now); !got.Equal(tc.want) {
+			t.Errorf("%s: finishedBy(%s, %s) = %s, want %s", tc.name, tc.finished, tc.now, got, tc.want)
+		}
+	}
+
+	o := New(fake.NewClientset(), t.Logf)
+	pod := &corev1.Pod{
+		ObjectMeta: metav1.ObjectMeta{Name: "status-abc", Namespace: "demo", UID: "u2"},
+		Spec:       corev1.PodSpec{Containers: []corev1.Container{{Name: "status", Image: "busybox:1.37.0"}}},
+		Status: corev1.PodStatus{ContainerStatuses: []corev1.ContainerStatus{{
+			Name: "status",
+			State: corev1.ContainerState{Terminated: &corev1.ContainerStateTerminated{
+				ExitCode: 1, FinishedAt: metav1.NewTime(second), ContainerID: "containerd://c1",
+			}},
+		}}},
+	}
+	o.checkContainers(context.Background(), pod, evidence.Pod{Name: pod.Name, Namespace: "demo", UID: "u2"}, second.Add(2*time.Second))
+	if ev := o.Evidence(); len(ev) != 1 || ev[0].Kind != evidence.ContainerFailed || !ev[0].Time.Equal(end) {
+		t.Fatalf("want one container-failed item at %s, got %+v", end, ev)
+	}
+}
+
 func TestUsedImagesCollectsEveryWorkloadImage(t *testing.T) {
 	o := New(fake.NewClientset(), t.Logf)
 	pod := func(ns, name, owner string, init []string, containers ...string) {

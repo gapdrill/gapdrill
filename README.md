@@ -145,11 +145,12 @@ too. [Design](docs/design/0013-registry-override-check.md)
 
 Umbrella charts such as Big Bang, and app-of-apps charts, deploy other charts
 through Flux HelmReleases or Argo CD Applications, and `helm template` shows
-those objects, not their workloads. `--follow-releases` fetches each
-release's chart from the Helm repository, OCI registry or git repository it
-names, renders it with the values the chart gives it, and checks those images
-too. For Big Bang 4.4.0 that's 20 releases, 47 workloads and 37 images
-instead of none:
+those objects, not their workloads. From v0.6.0, `--follow-releases` fetches
+each release's chart from the Helm repository, OCI registry or git repository
+it names, renders it with the values the chart gives it, and checks those
+images too. For Big Bang 4.4.0 that's 20 releases, 47 workloads and 37 images
+instead of none. With `--configurations pairwise`, it names the package
+setting that brings in each image:
 
 ```sh
 gapdrill check --chart ./bigbang/chart --images images.txt --follow-releases

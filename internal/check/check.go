@@ -370,8 +370,53 @@ func drillRegistryValues(charts []string) map[string]string {
 // have, so an image that doesn't move can't be moved with values at all.
 // With pairwise it renders every configuration of the switches that way
 // too, since an optional feature's image may ignore the override.
+//
+// Many charts, Bitnami's among them, join an image's registry value and
+// repository value into its reference, so with both moved the image names
+// the registry twice, which no registry serves. With "auto", the repository
+// and image values such images were built from are left out, and the charts
+// render again; an image that still names the registry twice is reported.
+// Values placed like the ones left out, whose images no configuration
+// renders, are left out too, so the values reported work for those images
+// as well.
 func override(names []string, found map[string]string, renderAll func(map[string]string) (*rendering, error), pairwise bool, switches []Switch) *Override {
 	set := overrideSet(names, found)
+	o := overridePass(set, renderAll, pairwise, switches)
+	if !isAuto(names) {
+		return o
+	}
+	joined := joinedValues(set, o.Doubled) // none if the charts didn't render
+	if len(joined) == 0 {
+		return o
+	}
+	fewer := maps.Clone(set)
+	for _, k := range joined {
+		delete(fewer, k)
+	}
+	again := overridePass(fewer, renderAll, pairwise, switches)
+	if again.Error != "" {
+		return o
+	}
+	// The images of values no configuration renders can't show whether
+	// they're joined, so values placed like the joined ones are left out
+	// too. A value an image was built from shows in its reference, and
+	// stays. Leaving a value out only restores the chart's default, so the
+	// charts still render.
+	for _, k := range joinedAlike(fewer, joined) {
+		if !slices.ContainsFunc(again.rendered, func(img string) bool { return strings.Contains(img, "/"+relocatedPath(fewer[k])) }) {
+			delete(fewer, k)
+			joined = append(joined, k)
+		}
+	}
+	sort.Strings(joined)
+	again.Set, again.Joined = settings(fewer), joined
+	return again
+}
+
+// overridePass renders the charts with set, in the default configuration
+// and with pairwise every other one, and reports the images that don't
+// move.
+func overridePass(set map[string]string, renderAll func(map[string]string) (*rendering, error), pairwise bool, switches []Switch) *Override {
 	o := &Override{Set: settings(set), Registry: OverrideRegistry, NotMoved: []Image{}}
 	defaults, err := renderAll(set)
 	if err != nil {
@@ -397,7 +442,8 @@ func override(names []string, found map[string]string, renderAll func(map[string
 		coverage(switches, defaults, withSet, keep)
 	}
 	o.Images = len(images)
-	o.NotMoved = notMoved(images)
+	o.rendered = sortedKeys(images)
+	o.NotMoved, o.Doubled = notMoved(images)
 	return o
 }
 
@@ -993,16 +1039,31 @@ func (r *Result) overrideText(p func(string, ...any)) {
 	if o.Configurations > 1 {
 		p("  Rendered in %d configurations: the default and every pairwise one that renders.\n", o.Configurations)
 	}
-	switch {
-	case o.Error != "":
+	if n := len(o.Joined); n > 0 {
+		p("  Left out %s: the chart%s join%s %s to a registry value, and setting both names the registry twice.\n",
+			andList(o.Joined), plural(len(r.Charts)), map[bool]string{true: "s", false: ""}[len(r.Charts) == 1],
+			map[bool]string{true: "it", false: "them"}[n == 1])
+	}
+	if o.Error != "" {
 		p("⚠ The chart%s didn't render with the override: %s\n", plural(len(r.Charts)), oneLine(o.Error))
-	case len(o.NotMoved) == 0:
+		return
+	}
+	if len(o.NotMoved) == 0 && len(o.Doubled) == 0 {
 		p("✓ Every image the chart%s render%s moves to the site's registry.\n", plural(len(r.Charts)), map[bool]string{true: "s", false: ""}[len(r.Charts) == 1])
-	default:
-		n := len(o.NotMoved)
+		return
+	}
+	if n := len(o.NotMoved); n > 0 {
 		p("✗ %d of %d image%s still name%s another registry, so a site that serves images only from its own registry can't pull %s:\n",
 			n, o.Images, plural(o.Images), map[bool]string{true: "s", false: ""}[n == 1], map[bool]string{true: "it", false: "them"}[n == 1])
 		for _, m := range o.NotMoved {
+			p("  - %s · %s\n", m.Image, strings.Join(m.Workloads, ", "))
+		}
+	}
+	if n := len(o.Doubled); n > 0 {
+		p("✗ %d image%s name%s the site's registry twice, so no registry can serve %s. The chart%s join%s a registry value and a repository value that both name it; set only one:\n",
+			n, plural(n), map[bool]string{true: "s", false: ""}[n == 1], map[bool]string{true: "it", false: "them"}[n == 1],
+			plural(len(r.Charts)), map[bool]string{true: "s", false: ""}[len(r.Charts) == 1])
+		for _, m := range o.Doubled {
 			p("  - %s · %s\n", m.Image, strings.Join(m.Workloads, ", "))
 		}
 	}

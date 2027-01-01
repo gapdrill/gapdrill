@@ -4,6 +4,7 @@
 package check
 
 import (
+	"slices"
 	"sort"
 	"strings"
 
@@ -31,8 +32,19 @@ type Override struct {
 	Images int `json:"images"`
 	// NotMoved lists the images that still name another registry.
 	NotMoved []Image `json:"notMoved"`
+	// Doubled lists the images that name the registry twice, such as
+	// registry.gapdrill.invalid/registry.gapdrill.invalid/acme/web, which no
+	// registry serves. A chart that joins a registry value and a repository
+	// value renders them when both are set.
+	Doubled []Image `json:"doubled,omitempty"`
+	// Joined lists the repository and image values "auto" left out because
+	// the charts join them to a registry value: setting them too named the
+	// registry twice.
+	Joined []string `json:"joined,omitempty"`
 	// Error says why the charts didn't render with the override.
 	Error string `json:"error,omitempty"`
+
+	rendered []string // every image rendered with the override
 }
 
 // RegistryValues returns the values in a chart's values.yaml that a site
@@ -109,8 +121,9 @@ func relocate(ref string) (string, bool) {
 	}
 	moved := OverrideRegistry + "/" + img.Repository
 	// Parse gives a bare repository the latest tag; keep only a tag the
-	// value names.
-	if last := ref[strings.LastIndex(ref, "/")+1:]; strings.Contains(strings.Split(last, "@")[0], ":") {
+	// value names. A reference with a digest has no tag, and keeps only the
+	// digest.
+	if img.Tag != "" && tagged(ref) {
 		moved += ":" + img.Tag
 	}
 	if img.Digest != "" {
@@ -124,7 +137,7 @@ func relocate(ref string) (string, bool) {
 // for a value the charts don't have, the registry.
 func overrideSet(names []string, found map[string]string) map[string]string {
 	set := map[string]string{}
-	if len(names) == 1 && names[0] == "auto" {
+	if isAuto(names) {
 		for k, v := range found {
 			set[k] = v
 		}
@@ -140,22 +153,112 @@ func overrideSet(names []string, found map[string]string) map[string]string {
 	return set
 }
 
-// notMoved returns the images that don't name the override registry.
-func notMoved(images map[string][]string) []Image {
-	out := []Image{}
+// tagged reports whether a reference names a tag or a digest: a bare
+// repository doesn't.
+func tagged(ref string) bool { return strings.Contains(ref[strings.LastIndex(ref, "/")+1:], ":") }
+
+// isAuto reports whether the override values are "auto": every one the
+// charts have.
+func isAuto(names []string) bool { return len(names) == 1 && names[0] == "auto" }
+
+// notMoved returns the images that don't name the override registry, and
+// those that name it twice.
+func notMoved(images map[string][]string) (out, doubled []Image) {
+	out = []Image{}
 	for _, img := range sortedKeys(images) {
-		if registryOf(img) != OverrideRegistry {
+		parsed, err := mirror.Parse(img)
+		switch {
+		case err != nil || parsed.Registry != OverrideRegistry:
 			out = append(out, Image{Image: img, Workloads: images[img]})
+		case strings.HasPrefix(parsed.Repository, OverrideRegistry+"/"):
+			doubled = append(doubled, Image{Image: img, Workloads: images[img]})
 		}
 	}
+	return out, doubled
+}
+
+// joinedValues returns the repository and image values that the images
+// naming the registry twice were built from: such an image ends with the
+// value's moved reference, after a registry. The charts join these values to
+// a registry value, so setting both names the registry twice.
+func joinedValues(set map[string]string, doubled []Image) []string {
+	var out []string
+	for k, v := range set {
+		if v == OverrideRegistry {
+			continue // a registry value
+		}
+		for _, d := range doubled {
+			if strings.HasSuffix(d.Image, "/"+v) || strings.HasSuffix(withoutTag(d.Image), "/"+v) {
+				out = append(out, k)
+				break
+			}
+		}
+	}
+	sort.Strings(out)
 	return out
 }
 
-func registryOf(img string) string {
-	if parsed, err := mirror.Parse(img); err == nil {
-		return parsed.Registry
+// joinedAlike returns the repository and image values in set placed like a
+// joined one: with the same name, next to a registry value of the same name.
+// image.repository joined to image.registry makes metrics.image.repository,
+// next to metrics.image.registry, alike. A registry value is one set points
+// at the registry itself.
+func joinedAlike(set map[string]string, joined []string) []string {
+	type shape struct{ leaf, registry string }
+	shapes := map[shape]bool{}
+	for _, j := range joined {
+		parent, leaf := splitKey(j)
+		for k, v := range set {
+			if p, l := splitKey(k); p == parent && v == OverrideRegistry {
+				shapes[shape{leaf, l}] = true
+			}
+		}
 	}
-	return ""
+	var out []string
+	for k := range set {
+		if slices.Contains(joined, k) {
+			continue
+		}
+		parent, leaf := splitKey(k)
+		for sh := range shapes {
+			if sh.leaf == leaf && set[join(parent, sh.registry)] == OverrideRegistry {
+				out = append(out, k)
+				break
+			}
+		}
+	}
+	sort.Strings(out)
+	return out
+}
+
+// splitKey splits a dotted values key into its parent and its last name.
+func splitKey(k string) (parent, leaf string) {
+	if i := strings.LastIndex(k, "."); i >= 0 {
+		return k[:i], k[i+1:]
+	}
+	return "", k
+}
+
+func join(parent, leaf string) string {
+	if parent == "" {
+		return leaf
+	}
+	return parent + "." + leaf
+}
+
+// relocatedPath is a moved value's path under the registry, without its tag
+// or digest: bitnami/web for registry.gapdrill.invalid/bitnami/web:1.
+func relocatedPath(v string) string {
+	return withoutTag(strings.TrimPrefix(v, OverrideRegistry+"/"))
+}
+
+// withoutTag drops a reference's tag and digest.
+func withoutTag(ref string) string {
+	ref, _, _ = strings.Cut(ref, "@")
+	if i := strings.LastIndex(ref, ":"); i > strings.LastIndex(ref, "/") {
+		return ref[:i]
+	}
+	return ref
 }
 
 func settings(set map[string]string) []string {

@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 
@@ -411,6 +412,163 @@ if [ -n "$HELPER_RUNS" ]; then printf -- '---\nkind: Deployment\nmetadata: {name
 			!strings.Contains(stderr, "--registry-override takes auto") {
 			t.Errorf("--registry-override %q: exit %d, %s", bad, code, stderr)
 		}
+	}
+}
+
+// Bitnami's charts join an image's registry value and repository value, so
+// moving both names the registry twice. "auto" leaves out the repository
+// values it finds joined, and values placed like them.
+func TestCheckRegistryOverrideJoined(t *testing.T) {
+	t.Chdir(t.TempDir())
+	bin, dir := t.TempDir(), t.TempDir()
+	values := `global: {imageRegistry: ""}
+image: {registry: docker.io, repository: bitnami/web}
+metrics:
+  enabled: false
+  image: {registry: docker.io, repository: bitnami/exporter}
+git:
+  enabled: false
+  image: {registry: docker.io, repository: bitnami/git}
+`
+	writeFile(t, "web/Chart.yaml", "apiVersion: v2\nname: web\nversion: 1.0.0\n")
+	writeFile(t, "web/values.yaml", values)
+	writeFile(t, filepath.Join(dir, "values.yaml"), values)
+	writeFile(t, filepath.Join(dir, "chart.yaml"), "name: web\n")
+	// Like Bitnami's common.images.image: global.imageRegistry wins over an
+	// image's registry, and is joined to its repository. The git image needs
+	// a URL, so no configuration renders it. SIDECAR adds an image whose
+	// chart ignores its registry value; TWO_REGISTRIES joins both registries,
+	// and FIXED joins the global one twice to a fixed path. NEED_REPO fails
+	// the override without image.repository.
+	writeFile(t, filepath.Join(bin, "helm"), `#!/bin/sh
+echo "$1" >>"$HELM_CALLS"
+case "$1 $2" in
+"show values") cat "$FAKE/values.yaml"; exit 0 ;;
+"show chart") cat "$FAKE/chart.yaml"; exit 0 ;;
+esac
+[ "$1" = template ] || exit 0
+greg= reg=docker.io repo=bitnami/web mreg=docker.io mrepo=bitnami/exporter metrics=false srepo=acme/sidecar prev= repos=
+for a in "$@"; do
+  if [ "$prev" = --set ]; then
+    case "$a" in
+    global.imageRegistry=*) greg=${a#*=} ;;
+    image.registry=*) reg=${a#*=} ;;
+    image.repository=*) repo=${a#*=}; repos="$repos image" ;;
+    metrics.image.registry=*) mreg=${a#*=} ;;
+    metrics.image.repository=*) mrepo=${a#*=} ;;
+    metrics.enabled=*) metrics=${a#*=} ;;
+    sidecar.repository=*) srepo=${a#*=} ;;
+    git.enabled=true) echo "Error: git.url is required" >&2; exit 1 ;;
+    esac
+  fi
+  prev=$a
+done
+if [ -n "$greg" ]; then
+  case "$repos" in *image*) ;; *) if [ -n "$NEED_REPO" ]; then echo "Error: image.repository is required" >&2; exit 1; fi ;; esac
+  if [ -n "$TWO_REGISTRIES" ]; then reg=$greg/$reg; else reg=$greg; fi
+  if [ -n "$FIXED" ]; then reg=$greg/$greg repo=acme/fixed; fi
+  mreg=$greg
+fi
+printf -- 'kind: Deployment\nmetadata: {name: web}\nspec: {template: {spec: {containers: [{name: web, image: "%s/%s:1"}]}}}\n' "$reg" "$repo"
+if [ "$metrics" = true ]; then printf -- '---\nkind: Deployment\nmetadata: {name: exporter}\nspec: {template: {spec: {containers: [{name: e, image: "%s/%s:2"}]}}}\n' "$mreg" "$mrepo"; fi
+if [ -n "$SIDECAR" ]; then printf -- '---\nkind: Deployment\nmetadata: {name: sidecar}\nspec: {template: {spec: {containers: [{name: s, image: "%s:3"}]}}}\n' "$srepo"; fi
+`)
+	if err := os.Chmod(filepath.Join(bin, "helm"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	t.Setenv("FAKE", dir)
+	calls := filepath.Join(t.TempDir(), "calls")
+	t.Setenv("HELM_CALLS", calls)
+	// renders counts the helm template runs since the last count.
+	renders := func() int {
+		t.Helper()
+		b, _ := os.ReadFile(calls)
+		if err := os.Remove(calls); err != nil && !os.IsNotExist(err) {
+			t.Fatal(err)
+		}
+		return strings.Count(string(b), "template\n")
+	}
+	writeFile(t, "images.txt", "bitnami/web:1\nbitnami/exporter:2\nacme/sidecar:3\n")
+	override := func(args ...string) (int, string, *check.Override) {
+		t.Helper()
+		code, out, _ := execute(t, append([]string{"check", "--chart", "./web", "--images", "images.txt", "--json", "--registry-override"}, args...)...)
+		var res check.Result
+		if err := json.Unmarshal([]byte(out), &res); err != nil || res.Override == nil {
+			t.Fatalf("--registry-override %v: exit %d, %v\n%s", args, code, err, out)
+		}
+		return code, out, res.Override
+	}
+	site := check.OverrideRegistry
+	registries := []string{"git.image.registry=" + site, "global.imageRegistry=" + site, "image.registry=" + site, "metrics.image.registry=" + site}
+
+	code, out, _ := execute(t, "check", "--chart", "./web", "--images", "images.txt", "--registry-override", "auto")
+	for _, want := range []string{
+		"  Left out git.image.repository, image.repository and metrics.image.repository: the chart joins them to a registry value, and setting both names the registry twice.\n",
+		"✓ Every image the chart renders moves to the site's registry.\n",
+	} {
+		if code != runner.ExitPassed || !strings.Contains(out, want) {
+			t.Errorf("auto: exit %d, output lacks %q:\n%s", code, want, out)
+		}
+	}
+	// With pairwise the exporter renders, and its repository value is found
+	// joined too; the git image never renders, so its value is only alike.
+	code, _, o := override("auto", "--configurations", "pairwise")
+	if code != runner.ExitPassed || o.Images != 2 || len(o.NotMoved) != 0 || len(o.Doubled) != 0 || !reflect.DeepEqual(o.Set, registries) ||
+		!reflect.DeepEqual(o.Joined, []string{"git.image.repository", "image.repository", "metrics.image.repository"}) {
+		t.Errorf("pairwise auto: exit %d, %+v", code, o)
+	}
+
+	// A value placed like a joined one stays when an image was built from
+	// it, and the charts render only twice with the override.
+	t.Setenv("SIDECAR", "1")
+	writeFile(t, "web/values.yaml", values+"sidecar: {registry: docker.io, repository: acme/sidecar}\n")
+	renders()
+	code, _, o = override("auto")
+	if n := renders(); code != runner.ExitPassed || n != 3 || len(o.NotMoved) != 0 || len(o.Doubled) != 0 ||
+		!reflect.DeepEqual(o.Joined, []string{"git.image.repository", "image.repository", "metrics.image.repository"}) ||
+		!slices.Contains(o.Set, "sidecar.repository="+site+"/acme/sidecar") || !slices.Contains(o.Set, "sidecar.registry="+site) {
+		t.Errorf("a value the chart doesn't join: exit %d, %d renders, %+v", code, n, o)
+	}
+	t.Setenv("SIDECAR", "")
+	writeFile(t, "web/values.yaml", values)
+
+	// Named values are set as named, so an image may name the registry twice.
+	doubled := "✗ 1 image names the site's registry twice, so no registry can serve it. The chart joins a registry value and a repository value that both name it; set only one:\n" +
+		"  - " + site + "/" + site + "/bitnami/web:1 · Deployment web\n"
+	code, out, _ = execute(t, "check", "--chart", "./web", "--images", "images.txt", "--registry-override", "image.registry,image.repository")
+	if code != runner.ExitFailed || !strings.Contains(out, doubled) || strings.Contains(out, "Left out") || strings.Contains(out, "still name") {
+		t.Errorf("named values: exit %d\n%s", code, out)
+	}
+	// An image that names the registry twice with no repository value set is
+	// reported, not guessed at.
+	t.Setenv("TWO_REGISTRIES", "1")
+	code, _, o = override("auto")
+	if code != runner.ExitFailed || len(o.Doubled) != 1 || o.Doubled[0].Image != site+"/"+site+"/bitnami/web:1" ||
+		!reflect.DeepEqual(o.Joined, []string{"git.image.repository", "image.repository", "metrics.image.repository"}) {
+		t.Errorf("two registries joined: exit %d, %+v", code, o)
+	}
+	t.Setenv("TWO_REGISTRIES", "")
+	// With no value behind the image, the charts don't render again.
+	t.Setenv("FIXED", "1")
+	renders()
+	code, _, o = override("auto")
+	if n := renders(); code != runner.ExitFailed || n != 2 || len(o.Doubled) != 1 || o.Doubled[0].Image != site+"/"+site+"/acme/fixed:1" || o.Joined != nil {
+		t.Errorf("a fixed path: exit %d, %d renders, %+v", code, n, o)
+	}
+	t.Setenv("FIXED", "")
+	// A retry that doesn't render leaves the first result.
+	t.Setenv("NEED_REPO", "1")
+	code, _, o = override("auto")
+	if code != runner.ExitFailed || o.Error != "" || len(o.Doubled) != 1 || o.Joined != nil || !slices.Contains(o.Set, "image.repository="+site+"/bitnami/web") {
+		t.Errorf("a retry that doesn't render: exit %d, %+v", code, o)
+	}
+	t.Setenv("NEED_REPO", "")
+
+	writeFile(t, "web/values.yaml", "global: {imageRegistry: \"\"}\nimage: {registry: docker.io, repository: bitnami/web}\n")
+	if code, out, _ := execute(t, "check", "--chart", "./web", "--images", "images.txt", "--registry-override", "auto"); code != runner.ExitPassed ||
+		!strings.Contains(out, "  Left out image.repository: the chart joins it to a registry value, and setting both names the registry twice.\n") {
+		t.Errorf("one joined value: exit %d\n%s", code, out)
 	}
 }
 
